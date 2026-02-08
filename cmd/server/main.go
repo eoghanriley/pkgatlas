@@ -1,0 +1,66 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/eoghanriley/pkgatlas/internal/server"
+)
+
+func main() {
+	printBanner()
+
+	srv := server.New(":8080")
+
+	// Setup graceful shutdown
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// Listen for interrupt signals
+	sigChan := make(chan os.Signal, 1)
+	signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
+
+	// Start server in goroutine
+	errChan := make(chan error, 1)
+	go func() {
+		if err := srv.Start(ctx); err != nil {
+			errChan <- err
+		}
+	}()
+
+	// Wait for shutdown signal or error
+	select {
+	case err := <-errChan:
+		fmt.Fprintf(os.Stderr, "❌ Server error: %v\n", err)
+		os.Exit(1)
+
+	case sig := <-sigChan:
+		fmt.Printf("\n📡 Received signal: %v\n", sig)
+
+		// Create shutdown context with timeout
+		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer shutdownCancel()
+
+		// Shutdown server
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			fmt.Fprintf(os.Stderr, "❌ Shutdown error: %v\n", err)
+			os.Exit(1)
+		}
+	}
+}
+
+func printBanner() {
+	fmt.Println()
+	fmt.Println("╔═══════════════════════════════════════════╗")
+	fmt.Println("║            PkgAtlas Server               ║")
+	fmt.Println("║      Universal Package Registry          ║")
+	fmt.Println("╚═══════════════════════════════════════════╝")
+	fmt.Println()
+	fmt.Println("Version: 0.0.1")
+	fmt.Println("Build:   development")
+	fmt.Println()
+}

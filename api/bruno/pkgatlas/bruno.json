@@ -1,0 +1,9 @@
+{
+  "version": "1",
+  "name": "pkgatlas",
+  "type": "collection",
+  "ignore": [
+    "node_modules",
+    ".git"
+  ]
+}
