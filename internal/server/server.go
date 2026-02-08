@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin"
 )
 
 // Server is our package registry server
@@ -22,8 +23,9 @@ func New(address string) *Server {
 	router := gin.New()
 
 	// Add middleware
-	router.Use(gin.Recovery())      // Recovers from panics
-	router.Use(loggingMiddleware()) // Custom logging
+	router.Use(gin.Recovery())                 // Recovers from panics
+	router.Use(otelgin.Middleware("pkgatlas")) // OpenTelemetry tracing
+	router.Use(loggingMiddleware())            // Custom logging
 
 	return &Server{
 		address: address,
