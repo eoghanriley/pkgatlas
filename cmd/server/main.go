@@ -8,6 +8,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/eoghanriley/pkgatlas/internal/config"
 	"github.com/eoghanriley/pkgatlas/internal/observability"
 	"github.com/eoghanriley/pkgatlas/internal/server"
 )
@@ -15,27 +16,49 @@ import (
 func main() {
 	printBanner()
 
-	// Init otel
-	ctx := context.Background()
-	otelShutdown, err := observability.Setup(ctx, observability.Config{
-		ServiceName:    "pkgatlas",
-		ServiceVersion: "0.0.1",
-	})
+	cfg, err := config.Load()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "❌ Failed to setup observability: %v\n", err)
+		fmt.Printf("❌ Error loading config: %v\n", err)
 		os.Exit(1)
 	}
-	defer func() {
-		if err := otelShutdown(ctx); err != nil {
-			fmt.Fprintf(os.Stderr, "⚠️  Error shutting down observability: %v\n", err)
-		}
-	}()
+	if !cfg.Release {
+		cfg.Print()
+	}
 
-	fmt.Println("✓ OpenTelemetry initialized")
+	// Initialize OpenTelemetry
+	ctx := context.Background()
+	if cfg.Otel.Enabled {
+		otelShutdown, err := observability.Setup(ctx, observability.Config{
+			ServiceName:    cfg.Otel.ServiceName,
+			ServiceVersion: cfg.Otel.ServiceVersion,
+
+			TracesEnabled:  cfg.Otel.TracesEnabled,
+			TracesExporter: cfg.Otel.TracesExporter,
+
+			MetricsEnabled:  cfg.Otel.MetricsEnabled,
+			MetricsExporter: cfg.Otel.MetricsExporter,
+
+			OtlpEndpoint: cfg.Otel.OtlpEndpoint,
+			OtlpInsecure: cfg.Otel.OtlpInsecure,
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "❌ Failed to setup observability: %v\n", err)
+			os.Exit(1)
+		}
+		defer func() {
+			if err := otelShutdown(ctx); err != nil {
+				fmt.Fprintf(os.Stderr, "⚠️  Error shutting down observability: %v\n", err)
+			}
+		}()
+
+		fmt.Println("✓ OpenTelemetry initialized")
+	} else {
+		fmt.Println("⊘ OpenTelemetry disabled")
+	}
 	fmt.Println()
 
 	// Start server
-	srv := server.New(":8080")
+	srv := server.New(cfg.Server.Address)
 
 	// Setup graceful shutdown
 	ctx, cancel := context.WithCancel(context.Background())
