@@ -8,12 +8,33 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/eoghanriley/pkgatlas/internal/observability"
 	"github.com/eoghanriley/pkgatlas/internal/server"
 )
 
 func main() {
 	printBanner()
 
+	// Init otel
+	ctx := context.Background()
+	otelShutdown, err := observability.Setup(ctx, observability.Config{
+		ServiceName:    "pkgatlas",
+		ServiceVersion: "0.0.1",
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "❌ Failed to setup observability: %v\n", err)
+		os.Exit(1)
+	}
+	defer func() {
+		if err := otelShutdown(ctx); err != nil {
+			fmt.Fprintf(os.Stderr, "⚠️  Error shutting down observability: %v\n", err)
+		}
+	}()
+
+	fmt.Println("✓ OpenTelemetry initialized")
+	fmt.Println()
+
+	// Start server
 	srv := server.New(":8080")
 
 	// Setup graceful shutdown
