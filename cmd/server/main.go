@@ -58,7 +58,7 @@ func main() {
 	fmt.Println()
 
 	// Start server
-	srv := server.New(cfg.Server.Address)
+	srv := server.New(cfg.Server.Address, cfg.Release)
 
 	// Setup graceful shutdown
 	ctx, cancel := context.WithCancel(context.Background())

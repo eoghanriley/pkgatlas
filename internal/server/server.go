@@ -18,7 +18,11 @@ type Server struct {
 }
 
 // New creates a new server instance
-func New(address string) *Server {
+func New(address string, release bool) *Server {
+	if release {
+		gin.SetMode(gin.ReleaseMode)
+	}
+
 	// Create a new Gin router
 	router := gin.New()
 
