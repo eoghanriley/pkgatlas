@@ -31,7 +31,7 @@ type Config struct {
 
 	// Metrics
 	MetricsEnabled  bool
-	MetricsExporter string // "stdout", "prometheus"
+	MetricsExporter string // "stdout", "otlp"
 
 	OtlpEndpoint string // For Jaeger/Tempo
 	OtlpInsecure bool   // Use insecure connection (for local dev)
