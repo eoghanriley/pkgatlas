@@ -7,20 +7,34 @@ import (
 	"os"
 
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc"
+	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
 	"go.opentelemetry.io/otel/exporters/stdout/stdoutmetric"
 	"go.opentelemetry.io/otel/exporters/stdout/stdouttrace"
 	"go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
 	"go.opentelemetry.io/otel/sdk/trace"
 	semconv "go.opentelemetry.io/otel/semconv/v1.39.0"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
 )
 
 // Config holds observability configuration
 type Config struct {
+	Enabled        bool
 	ServiceName    string
 	ServiceVersion string
-	TraceOutput    io.Writer // Where to write traces (stdout, file, etc.)
-	MetricOutput   io.Writer // Where to write metrics
+
+	// Traces
+	TracesEnabled  bool
+	TracesExporter string // "stdout", "otlp"
+
+	// Metrics
+	MetricsEnabled  bool
+	MetricsExporter string // "stdout", "prometheus"
+
+	OtlpEndpoint string // For Jaeger/Tempo
+	OtlpInsecure bool   // Use insecure connection (for local dev)
 }
 
 // Setup initializes OpenTelemetry with the given configuration
@@ -32,11 +46,14 @@ func Setup(ctx context.Context, cfg Config) (shutdown func(context.Context) erro
 	if cfg.ServiceVersion == "" {
 		cfg.ServiceVersion = "0.1.0"
 	}
-	if cfg.TraceOutput == nil {
-		cfg.TraceOutput = os.Stdout
+	if cfg.TracesExporter == "" {
+		cfg.TracesExporter = "stdout"
 	}
-	if cfg.MetricOutput == nil {
-		cfg.MetricOutput = os.Stdout
+	if cfg.MetricsExporter == "" {
+		cfg.MetricsExporter = "none"
+	}
+	if cfg.OtlpEndpoint == "" {
+		cfg.OtlpEndpoint = "localhost:4317"
 	}
 
 	// Create resource (describes this service)
@@ -52,20 +69,43 @@ func Setup(ctx context.Context, cfg Config) (shutdown func(context.Context) erro
 		return nil, fmt.Errorf("failed to create resource: %w", err)
 	}
 
-	// Setup tracing
-	tracerProvider, err := setupTracing(ctx, res, cfg.TraceOutput)
-	if err != nil {
-		return nil, fmt.Errorf("failed to setup tracing: %w", err)
-	}
-	otel.SetTracerProvider(tracerProvider)
+	var tracerProvider *trace.TracerProvider
+	var meterProvider *metric.MeterProvider
 
-	// Setup metrics
-	meterProvider, err := setupMetrics(ctx, res, cfg.MetricOutput)
-	if err != nil {
-		tracerProvider.Shutdown(ctx) // Clean up tracer
-		return nil, fmt.Errorf("failed to setup metrics: %w", err)
+	// Setup tracing if enabled
+	if cfg.TracesEnabled {
+		switch cfg.TracesExporter {
+		case "stdout":
+			tracerProvider, err = setupStdoutTracing(ctx, res)
+		case "otlp":
+			tracerProvider, err = setupOtlpTracing(ctx, res, cfg.OtlpEndpoint, cfg.OtlpInsecure)
+		default:
+			return nil, fmt.Errorf("unsupported traces exporter: %s", cfg.TracesExporter)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("failed to setup tracing: %w", err)
+		}
+		otel.SetTracerProvider(tracerProvider)
 	}
-	otel.SetMeterProvider(meterProvider)
+
+	// Setup metrics if enabled
+	if cfg.MetricsEnabled {
+		switch cfg.MetricsExporter {
+		case "stdout":
+			meterProvider, err = setupStdoutMetrics(ctx, res)
+		case "otlp":
+			meterProvider, err = setupOtlpMetrics(ctx, res, cfg.OtlpEndpoint, cfg.OtlpInsecure)
+		default:
+			return nil, fmt.Errorf("unsupported metrics exporter: %s", cfg.MetricsExporter)
+		}
+		if err != nil {
+			if tracerProvider != nil {
+				tracerProvider.Shutdown(ctx)
+			}
+			return nil, fmt.Errorf("failed to setup metrics: %w", err)
+		}
+		otel.SetMeterProvider(meterProvider)
+	}
 
 	// Return cleanup function
 	shutdown = func(ctx context.Context) error {
@@ -84,39 +124,84 @@ func Setup(ctx context.Context, cfg Config) (shutdown func(context.Context) erro
 	return shutdown, nil
 }
 
-// setupTracing creates and configures the trace provider
-func setupTracing(ctx context.Context, res *resource.Resource, output io.Writer) (*trace.TracerProvider, error) {
-	// Create stdout exporter for traces
+// setupStdoutTracing creates a trace provider with stdout exporter
+func setupStdoutTracing(ctx context.Context, res *resource.Resource) (*trace.TracerProvider, error) {
 	exporter, err := stdouttrace.New(
-		stdouttrace.WithWriter(output),
+		stdouttrace.WithWriter(os.Stdout),
 		stdouttrace.WithPrettyPrint(),
 	)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create trace exporter: %w", err)
+		return nil, fmt.Errorf("failed to create stdout trace exporter: %w", err)
 	}
 
-	// Create trace provider
 	tp := trace.NewTracerProvider(
 		trace.WithBatcher(exporter),
 		trace.WithResource(res),
-		trace.WithSampler(trace.AlwaysSample()), // Sample all traces (for dev)
+		trace.WithSampler(trace.AlwaysSample()),
 	)
 
 	return tp, nil
 }
 
-// setupMetrics creates and configures the meter provider
-func setupMetrics(ctx context.Context, res *resource.Resource, output io.Writer) (*metric.MeterProvider, error) {
-	// Create stdout exporter for metrics
+// setupStdoutMetrics creates a meter provider with stdout exporter
+func setupStdoutMetrics(ctx context.Context, res *resource.Resource) (*metric.MeterProvider, error) {
 	exporter, err := stdoutmetric.New(
-		stdoutmetric.WithWriter(output),
-		stdoutmetric.WithPrettyPrint(),
+		stdoutmetric.WithWriter(io.Discard), // Discard metrics output for now (too noisy)
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create metric exporter: %w", err)
 	}
 
-	// Create meter provider
+	mp := metric.NewMeterProvider(
+		metric.WithReader(metric.NewPeriodicReader(exporter)),
+		metric.WithResource(res),
+	)
+
+	return mp, nil
+}
+
+// setupOtlpTracing creates a trace provider with OTLP exporter (for Jaeger/Tempo)
+func setupOtlpTracing(ctx context.Context, res *resource.Resource, endpoint string, isInsecure bool) (*trace.TracerProvider, error) {
+	var opts []otlptracegrpc.Option
+	opts = append(opts, otlptracegrpc.WithEndpoint(endpoint))
+
+	if isInsecure {
+		opts = append(opts,
+			otlptracegrpc.WithInsecure(),
+			otlptracegrpc.WithDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
+		)
+	}
+
+	exporter, err := otlptracegrpc.New(ctx, opts...)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create OTLP trace exporter: %w", err)
+	}
+
+	tp := trace.NewTracerProvider(
+		trace.WithBatcher(exporter),
+		trace.WithResource(res),
+		trace.WithSampler(trace.AlwaysSample()),
+	)
+
+	return tp, nil
+}
+
+func setupOtlpMetrics(ctx context.Context, res *resource.Resource, endpoint string, isInsecure bool) (*metric.MeterProvider, error) {
+	var opts []otlpmetricgrpc.Option
+	opts = append(opts, otlpmetricgrpc.WithEndpoint(endpoint))
+
+	if isInsecure {
+		opts = append(opts,
+			otlpmetricgrpc.WithInsecure(),
+			otlpmetricgrpc.WithDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
+		)
+	}
+
+	exporter, err := otlpmetricgrpc.New(ctx, opts...)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create OTLP metrics exporter: %w", err)
+	}
+
 	mp := metric.NewMeterProvider(
 		metric.WithReader(metric.NewPeriodicReader(exporter)),
 		metric.WithResource(res),
