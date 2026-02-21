@@ -100,8 +100,8 @@ func main() {
 func printBanner() {
 	fmt.Println()
 	fmt.Println("╔═══════════════════════════════════════════╗")
-	fmt.Println("║            PkgAtlas Server               ║")
-	fmt.Println("║      Universal Package Registry          ║")
+	fmt.Println("║            PkgAtlas Server                ║")
+	fmt.Println("║      Universal Package Registry           ║")
 	fmt.Println("╚═══════════════════════════════════════════╝")
 	fmt.Println()
 	fmt.Println("Version: 0.0.1")

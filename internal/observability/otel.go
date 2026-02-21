@@ -44,7 +44,7 @@ func Setup(ctx context.Context, cfg Config) (shutdown func(context.Context) erro
 		cfg.ServiceName = "pkgatlas"
 	}
 	if cfg.ServiceVersion == "" {
-		cfg.ServiceVersion = "0.1.0"
+		cfg.ServiceVersion = "0.0.1"
 	}
 	if cfg.TracesExporter == "" {
 		cfg.TracesExporter = "stdout"
@@ -110,11 +110,13 @@ func Setup(ctx context.Context, cfg Config) (shutdown func(context.Context) erro
 	// Return cleanup function
 	shutdown = func(ctx context.Context) error {
 		var err error
-		if shutdownErr := tracerProvider.Shutdown(ctx); shutdownErr != nil {
-			err = shutdownErr
+		if cfg.TracesEnabled {
+			if shutdownErr := tracerProvider.Shutdown(ctx); shutdownErr != nil {
+				err = shutdownErr
+			}
 		}
-		if shutdownErr := meterProvider.Shutdown(ctx); shutdownErr != nil {
-			if err == nil {
+		if cfg.MetricsEnabled {
+			if shutdownErr := meterProvider.Shutdown(ctx); shutdownErr != nil {
 				err = shutdownErr
 			}
 		}
