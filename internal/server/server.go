@@ -80,12 +80,10 @@ func (s *Server) Shutdown(ctx context.Context) error {
 func (s *Server) setupRoutes() {
 	s.router.GET("/", s.handleRoot)
 
-	s.router.GET("/health", s.handleHealth)
-
-	s.router.GET("/ready", s.handleReady)
-
-	v1 := s.router.Group("/v1")
+	v1 := s.router.Group("/api/v1")
 	{
+		v1.GET("/ready", s.handleReady)
+		v1.GET("/health", s.handleHealth)
 		v1.GET("/info", s.handleInfo)
 	}
 }
@@ -98,9 +96,7 @@ func (s *Server) handleRoot(c *gin.Context) {
 		"version": "0.1.0",
 		"message": "Universal Package Registry",
 		"endpoints": gin.H{
-			"health": "/health",
-			"ready":  "/ready",
-			"api":    "/v1",
+			"api": "/api",
 		},
 	})
 }

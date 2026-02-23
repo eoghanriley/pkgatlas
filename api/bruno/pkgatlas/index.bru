@@ -1,15 +1,16 @@
 meta {
   name: index
   type: http
-  seq: 1
+  seq: 2
 }
 
 get {
-  url: http://localhost:8080/
+  url: http://localhost:8080
   body: none
   auth: inherit
 }
 
 settings {
   encodeUrl: true
+  timeout: 0
 }
