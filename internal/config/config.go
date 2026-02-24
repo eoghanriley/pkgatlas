@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/eoghanriley/pkgatlas/internal/observability"
+	"github.com/eoghanriley/pkgatlas/internal/storage"
 )
 
 // Config holds all application configuration
@@ -13,6 +14,7 @@ type Config struct {
 	Server  Server
 	Otel    observability.Config
 	Release bool
+	Storage storage.Config
 }
 
 // Server configuration
@@ -41,6 +43,14 @@ func Load() (*Config, error) {
 			OtlpInsecure: getEnvBool("OTEL_OTLP_INSECURE", false),
 		},
 		Release: getEnvBool("RELEASE_MODE", false),
+		Storage: storage.Config{
+			Type:       getEnv("STORAGE_TYPE", "local"),
+			LocalPath:  getEnv("STORAGE_LOCAL_PATH", "./data/storage"),
+			S3Bucket:   getEnv("STORAGE_S3_BUCKET", ""),
+			S3Region:   getEnv("STORAGE_S3_REGION", "us-east-1"),
+			S3Endpoint: getEnv("STORAGE_S3_ENDPOINT", ""),
+			GCSBucket:  getEnv("STORAGE_GCS_BUCKET", ""),
+		},
 	}
 
 	return cfg, nil
