@@ -6,19 +6,24 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/eoghanriley/pkgatlas/internal/metadata"
+	"github.com/eoghanriley/pkgatlas/internal/protocols/oci/oci_handler"
+	"github.com/eoghanriley/pkgatlas/internal/storage"
 	"github.com/gin-gonic/gin"
 	"go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin"
 )
 
 // Server is our package registry server
 type Server struct {
-	address string
-	router  *gin.Engine
-	server  *http.Server
+	address  string
+	router   *gin.Engine
+	server   *http.Server
+	storage  storage.Backend
+	metadata metadata.Store
 }
 
 // New creates a new server instance
-func New(address string, release bool) *Server {
+func New(address string, release bool, store storage.Backend, meta metadata.Store) *Server {
 	if release {
 		gin.SetMode(gin.ReleaseMode)
 	}
@@ -32,14 +37,18 @@ func New(address string, release bool) *Server {
 	router.Use(loggingMiddleware())            // Custom logging
 
 	return &Server{
-		address: address,
-		router:  router,
+		address:  address,
+		router:   router,
+		storage:  store,
+		metadata: meta,
 	}
 }
 
 // Start starts the HTTP server
 func (s *Server) Start(ctx context.Context) error {
-	s.setupRoutes()
+	if err := s.setupRoutes(); err != nil {
+		return err
+	}
 
 	// Create HTTP server with timeouts
 	s.server = &http.Server{
@@ -77,7 +86,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 }
 
 // setupRoutes configures all HTTP routes
-func (s *Server) setupRoutes() {
+func (s *Server) setupRoutes() error {
 	s.router.GET("/", s.handleRoot)
 
 	v1 := s.router.Group("/api/v1")
@@ -86,6 +95,14 @@ func (s *Server) setupRoutes() {
 		v1.GET("/health", s.handleHealth)
 		v1.GET("/info", s.handleInfo)
 	}
+
+	ociHandler, err := oci_handler.NewHandler(s.storage, s.metadata)
+	if err != nil {
+		return fmt.Errorf("failed to create OCI handler: %w", err)
+	}
+	ociHandler.RegisterRoutes(s.router)
+
+	return nil
 }
 
 // Handler functions

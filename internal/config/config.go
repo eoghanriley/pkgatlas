@@ -5,16 +5,18 @@ import (
 	"os"
 	"strconv"
 
+	"github.com/eoghanriley/pkgatlas/internal/metadata"
 	"github.com/eoghanriley/pkgatlas/internal/observability"
 	"github.com/eoghanriley/pkgatlas/internal/storage"
 )
 
 // Config holds all application configuration
 type Config struct {
-	Server  Server
-	Otel    observability.Config
-	Release bool
-	Storage storage.Config
+	Server   Server
+	Otel     observability.Config
+	Release  bool
+	Storage  storage.Config
+	Database metadata.Config
 }
 
 // Server configuration
@@ -51,6 +53,15 @@ func Load() (*Config, error) {
 			S3Endpoint: getEnv("STORAGE_S3_ENDPOINT", ""),
 			GCSBucket:  getEnv("STORAGE_GCS_BUCKET", ""),
 		},
+		Database: metadata.Config{
+			Host:     getEnv("DB_HOST", "localhost"),
+			Port:     getEnvInt("DB_PORT", 5432),
+			User:     getEnv("DB_USER", "pkgatlas"),
+			Password: getEnv("DB_PASSWORD", "pkgatlas"),
+			DBName:   getEnv("DB_NAME", "pkgatlas"),
+			SSLMode:  getEnv("DB_SSLMODE", "disable"),
+			LogLevel: getEnv("DB_LOG_LEVEL", "warn"),
+		},
 	}
 
 	return cfg, nil
@@ -60,6 +71,18 @@ func Load() (*Config, error) {
 func getEnv(key, defaultValue string) string {
 	if value := os.Getenv(key); value != "" {
 		return value
+	}
+	return defaultValue
+}
+
+// getEnvInt gets an integer environment variable or returns a default value
+func getEnvInt(key string, defaultValue int) int {
+	if value := os.Getenv(key); value != "" {
+		parsed, err := strconv.Atoi(value)
+		if err != nil {
+			return defaultValue
+		}
+		return parsed
 	}
 	return defaultValue
 }

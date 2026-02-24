@@ -9,8 +9,10 @@ import (
 	"time"
 
 	"github.com/eoghanriley/pkgatlas/internal/config"
+	"github.com/eoghanriley/pkgatlas/internal/metadata"
 	"github.com/eoghanriley/pkgatlas/internal/observability"
 	"github.com/eoghanriley/pkgatlas/internal/server"
+	"github.com/eoghanriley/pkgatlas/internal/storage"
 )
 
 func main() {
@@ -57,8 +59,24 @@ func main() {
 	}
 	fmt.Println()
 
+	// Initialize storage backend
+	store, err := storage.New(cfg.Storage)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Failed to initialize storage: %v\n", err)
+		os.Exit(1)
+	}
+	defer store.Close()
+
+	// Initialize metadata store (database)
+	meta, err := metadata.New(cfg.Database)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Failed to initialize database: %v\n", err)
+		os.Exit(1)
+	}
+	defer meta.Close()
+
 	// Start server
-	srv := server.New(cfg.Server.Address, cfg.Release)
+	srv := server.New(cfg.Server.Address, cfg.Release, store, meta)
 
 	// Setup graceful shutdown
 	ctx, cancel := context.WithCancel(context.Background())
