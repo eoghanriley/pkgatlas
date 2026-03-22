@@ -1,0 +1,15 @@
+meta {
+  name: get upload status
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{host}}/v2/{{image}}/blobs/uploads/{{uuid}}
+  body: none
+  auth: inherit
+}
+
+settings {
+  encodeUrl: true
+}

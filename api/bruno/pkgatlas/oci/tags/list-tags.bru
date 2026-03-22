@@ -1,0 +1,15 @@
+meta {
+  name: list tags
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{host}}/v2/{{image}}/tags/list
+  body: none
+  auth: inherit
+}
+
+settings {
+  encodeUrl: true
+}

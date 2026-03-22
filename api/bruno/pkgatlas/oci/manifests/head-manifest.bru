@@ -1,0 +1,15 @@
+meta {
+  name: head manifest
+  type: http
+  seq: 2
+}
+
+head {
+  url: {{host}}/v2/{{image}}/manifests/{{reference}}
+  body: none
+  auth: inherit
+}
+
+settings {
+  encodeUrl: true
+}

@@ -1,0 +1,15 @@
+meta {
+  name: get blob
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{host}}/v2/{{image}}/blobs/{{digest}}
+  body: none
+  auth: inherit
+}
+
+settings {
+  encodeUrl: true
+}

@@ -1,0 +1,23 @@
+meta {
+  name: upload chunk
+  type: http
+  seq: 3
+}
+
+patch {
+  url: {{host}}/v2/{{image}}/blobs/uploads/{{uuid}}
+  body: bytes
+  auth: inherit
+}
+
+headers {
+  Content-Type: application/octet-stream
+}
+
+body:bytes {
+
+}
+
+settings {
+  encodeUrl: true
+}

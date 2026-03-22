@@ -1,0 +1,15 @@
+meta {
+  name: delete manifest
+  type: http
+  seq: 4
+}
+
+delete {
+  url: {{host}}/v2/{{image}}/manifests/{{digest}}
+  body: none
+  auth: inherit
+}
+
+settings {
+  encodeUrl: true
+}

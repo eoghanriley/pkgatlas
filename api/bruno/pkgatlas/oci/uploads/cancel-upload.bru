@@ -1,0 +1,15 @@
+meta {
+  name: cancel upload
+  type: http
+  seq: 5
+}
+
+delete {
+  url: {{host}}/v2/{{image}}/blobs/uploads/{{uuid}}
+  body: none
+  auth: inherit
+}
+
+settings {
+  encodeUrl: true
+}
