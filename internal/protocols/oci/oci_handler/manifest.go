@@ -15,8 +15,8 @@ import (
 
 // getManifest retrieves a manifest by tag or digest
 func (h *Handler) getManifest(c *gin.Context) {
-	name := c.Param("name")
-	reference := c.Param("reference") // tag or digest
+	name := c.GetString("imageName")
+	reference := c.GetString("imageParam") // tag or digest
 
 	ctx, span := h.tracer.Start(c.Request.Context(), "getManifest",
 		trace.WithAttributes(
@@ -87,8 +87,8 @@ func (h *Handler) getManifest(c *gin.Context) {
 
 // headManifest checks if manifest exists
 func (h *Handler) headManifest(c *gin.Context) {
-	name := c.Param("name")
-	reference := c.Param("reference")
+	name := c.GetString("imageName")
+	reference := c.GetString("imageParam")
 
 	ctx, span := h.tracer.Start(c.Request.Context(), "headManifest",
 		trace.WithAttributes(
@@ -144,8 +144,8 @@ func (h *Handler) headManifest(c *gin.Context) {
 
 // putManifest uploads a new manifest
 func (h *Handler) putManifest(c *gin.Context) {
-	name := c.Param("name")
-	reference := c.Param("reference")
+	name := c.GetString("imageName")
+	reference := c.GetString("imageParam")
 
 	ctx, span := h.tracer.Start(c.Request.Context(), "putManifest",
 		trace.WithAttributes(
@@ -261,8 +261,8 @@ func (h *Handler) putManifest(c *gin.Context) {
 
 // deleteManifest deletes a manifest
 func (h *Handler) deleteManifest(c *gin.Context) {
-	name := c.Param("name")
-	reference := c.Param("reference")
+	name := c.GetString("imageName")
+	reference := c.GetString("imageParam")
 
 	ctx, span := h.tracer.Start(c.Request.Context(), "deleteManifest",
 		trace.WithAttributes(

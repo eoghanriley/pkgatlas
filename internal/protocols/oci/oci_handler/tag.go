@@ -8,7 +8,7 @@ import (
 
 // listTags returns all tags
 func (h *Handler) listTags(c *gin.Context) {
-	name := c.Param("name")
+	name := c.GetString("imageName")
 
 	ctx, span := h.tracer.Start(c.Request.Context(), "listTags",
 		trace.WithAttributes(attribute.String("image.name", name)),

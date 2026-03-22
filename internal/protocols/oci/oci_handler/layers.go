@@ -10,8 +10,8 @@ import (
 
 // getBlob retrieves a blob (layer)
 func (h *Handler) getBlob(c *gin.Context) {
-	name := c.Param("name")
-	digest := c.Param("digest")
+	name := c.GetString("imageName")
+	digest := c.GetString("imageParam")
 
 	ctx, span := h.tracer.Start(c.Request.Context(), "getBlob",
 		trace.WithAttributes(
@@ -62,7 +62,7 @@ func (h *Handler) getBlob(c *gin.Context) {
 
 // headBlob checks if blob exists
 func (h *Handler) headBlob(c *gin.Context) {
-	digest := c.Param("digest")
+	digest := c.GetString("imageParam")
 
 	ctx, span := h.tracer.Start(c.Request.Context(), "headBlob",
 		trace.WithAttributes(attribute.String("blob.digest", digest)),
@@ -83,7 +83,7 @@ func (h *Handler) headBlob(c *gin.Context) {
 
 // deleteBlob deletes a blob
 func (h *Handler) deleteBlob(c *gin.Context) {
-	digest := c.Param("digest")
+	digest := c.GetString("imageParam")
 
 	ctx, span := h.tracer.Start(c.Request.Context(), "deleteBlob",
 		trace.WithAttributes(attribute.String("blob.digest", digest)),

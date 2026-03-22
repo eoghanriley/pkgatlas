@@ -2,6 +2,7 @@ package oci_handler
 
 import (
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
@@ -50,35 +51,125 @@ func NewHandler(store storage.Backend, meta metadata.Store) (*Handler, error) {
 	}, nil
 }
 
-// RegisterRoutes registers all OCI routes
+// RegisterRoutes registers all OCI routes.
+// A single wildcard route captures every path under /v2/ so that image names
+// may contain slashes (e.g. "arm32v7/redis").  The dispatcher parses the raw
+// path and calls the appropriate handler.
 func (h *Handler) RegisterRoutes(router *gin.Engine) {
 	v2 := router.Group("/v2")
-	{
-		// Base - check if this is a valid OCI registry
-		v2.GET("", h.checkAPI)
-		v2.GET("/", h.checkAPI)
+	v2.GET("", h.checkAPI)
+	v2.Any("/*path", h.dispatch)
+}
 
-		// Manifests
-		v2.GET("/:name/manifests/:reference", h.getManifest)
-		v2.HEAD("/:name/manifests/:reference", h.headManifest)
-		v2.PUT("/:name/manifests/:reference", h.putManifest)
-		v2.DELETE("/:name/manifests/:reference", h.deleteManifest)
+// dispatch parses the path captured by /*path and delegates to the correct handler.
+func (h *Handler) dispatch(c *gin.Context) {
+	path := strings.TrimPrefix(c.Param("path"), "/")
 
-		// Blobs (layers)
-		v2.GET("/:name/blobs/:digest", h.getBlob)
-		v2.HEAD("/:name/blobs/:digest", h.headBlob)
-		v2.DELETE("/:name/blobs/:digest", h.deleteBlob)
-
-		// Blob uploads
-		v2.POST("/:name/blobs/uploads/", h.startUpload)
-		v2.GET("/:name/blobs/uploads/:uuid", h.getUploadStatus)
-		v2.PATCH("/:name/blobs/uploads/:uuid", h.uploadChunk)
-		v2.PUT("/:name/blobs/uploads/:uuid", h.completeUpload)
-		v2.DELETE("/:name/blobs/uploads/:uuid", h.cancelUpload)
-
-		// Tags
-		v2.GET("/:name/tags/list", h.listTags)
+	// /v2/ with nothing after it
+	if path == "" {
+		h.checkAPI(c)
+		return
 	}
+
+	name, op, param, ok := parsePath(path)
+	if !ok || name == "" {
+		h.sendError(c, 404, "NAME_UNKNOWN", "invalid path")
+		return
+	}
+
+	c.Set("imageName", name)
+	c.Set("imageParam", param)
+
+	method := c.Request.Method
+	switch op {
+	case "manifests":
+		switch method {
+		case http.MethodGet:
+			h.getManifest(c)
+		case http.MethodHead:
+			h.headManifest(c)
+		case http.MethodPut:
+			h.putManifest(c)
+		case http.MethodDelete:
+			h.deleteManifest(c)
+		default:
+			c.Status(http.StatusMethodNotAllowed)
+		}
+	case "blobs":
+		switch method {
+		case http.MethodGet:
+			h.getBlob(c)
+		case http.MethodHead:
+			h.headBlob(c)
+		case http.MethodDelete:
+			h.deleteBlob(c)
+		default:
+			c.Status(http.StatusMethodNotAllowed)
+		}
+	case "uploads":
+		switch method {
+		case http.MethodPost:
+			h.startUpload(c)
+		case http.MethodGet:
+			h.getUploadStatus(c)
+		case http.MethodPatch:
+			h.uploadChunk(c)
+		case http.MethodPut:
+			h.completeUpload(c)
+		case http.MethodDelete:
+			h.cancelUpload(c)
+		default:
+			c.Status(http.StatusMethodNotAllowed)
+		}
+	case "tags":
+		if method == http.MethodGet {
+			h.listTags(c)
+		} else {
+			c.Status(http.StatusMethodNotAllowed)
+		}
+	default:
+		h.sendError(c, 404, "NAME_UNKNOWN", "invalid path")
+	}
+}
+
+// parsePath splits a raw path (after /v2/) into the image name, operation, and
+// operation parameter.  The OCI spec reserves "manifests", "blobs", and "tags"
+// as path components that cannot appear inside an image name, so finding the
+// first occurrence is unambiguous.
+//
+// Examples:
+//
+//	"myorg/arm32v7/redis/manifests/latest" → ("myorg/arm32v7/redis", "manifests", "latest")
+//	"myorg/redis/blobs/sha256:abc"         → ("myorg/redis",          "blobs",     "sha256:abc")
+//	"myorg/redis/blobs/uploads/uuid"       → ("myorg/redis",          "uploads",   "uuid")
+//	"myorg/redis/tags/list"                → ("myorg/redis",          "tags",      "")
+func parsePath(path string) (name, op, param string, ok bool) {
+	// tags/list is a fixed suffix — check it first.
+	const tagsSuffix = "/tags/list"
+	if strings.HasSuffix(path, tagsSuffix) {
+		return path[:len(path)-len(tagsSuffix)], "tags", "", true
+	}
+
+	// uploads — must be checked before /blobs/ to avoid the prefix matching /blobs/uploads as a blob digest.
+	const uploadsOp = "/blobs/uploads"
+	if idx := strings.Index(path, uploadsOp); idx != -1 {
+		rest := strings.TrimPrefix(path[idx+len(uploadsOp):], "/")
+		return path[:idx], "uploads", rest, true
+	}
+
+	// manifests
+	const manifestsOp = "/manifests/"
+	if idx := strings.Index(path, manifestsOp); idx != -1 {
+		return path[:idx], "manifests", path[idx+len(manifestsOp):], true
+	}
+
+	// blobs
+	const blobsOp = "/blobs/"
+	if idx := strings.Index(path, blobsOp); idx != -1 {
+		return path[:idx], "blobs", path[idx+len(blobsOp):], true
+	}
+
+	return "", "", "", false
 }
 
 // checkAPI returns 200 to indicate this is an OCI registry

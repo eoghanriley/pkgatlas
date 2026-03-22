@@ -11,37 +11,61 @@ internal/protocols/oci/
 ├── models.go           # Database models: Manifest, ManifestLayer, Tag
 ├── store.go            # Database operations for OCI-specific tables
 └── oci_handler/
-    ├── handler.go      # Handler struct, route registration, shared helpers
-    ├── manifest.go     # GET, HEAD, PUT, DELETE /v2/:name/manifests/:reference
-    ├── layers.go       # GET, HEAD, DELETE /v2/:name/blobs/:digest
-    ├── upload.go       # POST, GET, PATCH, PUT, DELETE /v2/:name/blobs/uploads/:uuid
-    └── tag.go          # GET /v2/:name/tags/list
+    ├── handler.go      # Handler struct, wildcard route, dispatcher, parsePath
+    ├── manifest.go     # GET, HEAD, PUT, DELETE /v2/<name>/manifests/<reference>
+    ├── layers.go       # GET, HEAD, DELETE /v2/<name>/blobs/<digest>
+    ├── upload.go       # POST, GET, PATCH, PUT, DELETE /v2/<name>/blobs/uploads/<uuid>
+    └── tag.go          # GET /v2/<name>/tags/list
 ```
 
 ---
 
 ## Routes
 
-| Method   | Path                                    | Handler          | Description                        |
-|----------|-----------------------------------------|------------------|------------------------------------|
-| `GET`    | `/v2/`                                  | `checkAPI`       | Confirm this is a valid OCI registry |
-| `GET`    | `/v2/:name/manifests/:reference`        | `getManifest`    | Pull a manifest by tag or digest   |
-| `HEAD`   | `/v2/:name/manifests/:reference`        | `headManifest`   | Check if a manifest exists         |
-| `PUT`    | `/v2/:name/manifests/:reference`        | `putManifest`    | Push a manifest                    |
-| `DELETE` | `/v2/:name/manifests/:reference`        | `deleteManifest` | Delete a manifest by digest        |
-| `GET`    | `/v2/:name/blobs/:digest`               | `getBlob`        | Pull a blob (layer or config)      |
-| `HEAD`   | `/v2/:name/blobs/:digest`               | `headBlob`       | Check if a blob exists             |
-| `DELETE` | `/v2/:name/blobs/:digest`               | `deleteBlob`     | Delete a blob                      |
-| `POST`   | `/v2/:name/blobs/uploads/`              | `startUpload`    | Initiate a blob upload             |
-| `GET`    | `/v2/:name/blobs/uploads/:uuid`         | `getUploadStatus`| Get upload progress                |
-| `PATCH`  | `/v2/:name/blobs/uploads/:uuid`         | `uploadChunk`    | Upload a chunk of data             |
-| `PUT`    | `/v2/:name/blobs/uploads/:uuid`         | `completeUpload` | Finalise upload and verify digest  |
-| `DELETE` | `/v2/:name/blobs/uploads/:uuid`         | `cancelUpload`   | Cancel an in-progress upload       |
-| `GET`    | `/v2/:name/tags/list`                   | `listTags`       | List all tags for an image         |
+All traffic under `/v2/` is captured by a single wildcard route (`/*path`) and dispatched by `handler.go`. This allows image names to contain slashes (e.g. `arm32v7/redis`, `myorg/myapp`).
 
-`:name` is the image name (e.g. `nginx`, `myorg/myapp`).
-`:reference` is either a tag (`latest`, `v1.0.0`) or a digest (`sha256:abc123...`).
-`:digest` is always a digest (`sha256:abc123...`).
+| Method   | Path                                          | Handler          | Description                          |
+|----------|-----------------------------------------------|------------------|--------------------------------------|
+| `GET`    | `/v2/`                                        | `checkAPI`       | Confirm this is a valid OCI registry |
+| `GET`    | `/v2/<name>/manifests/<reference>`            | `getManifest`    | Pull a manifest by tag or digest     |
+| `HEAD`   | `/v2/<name>/manifests/<reference>`            | `headManifest`   | Check if a manifest exists           |
+| `PUT`    | `/v2/<name>/manifests/<reference>`            | `putManifest`    | Push a manifest                      |
+| `DELETE` | `/v2/<name>/manifests/<reference>`            | `deleteManifest` | Delete a manifest by digest          |
+| `GET`    | `/v2/<name>/blobs/<digest>`                   | `getBlob`        | Pull a blob (layer or config)        |
+| `HEAD`   | `/v2/<name>/blobs/<digest>`                   | `headBlob`       | Check if a blob exists               |
+| `DELETE` | `/v2/<name>/blobs/<digest>`                   | `deleteBlob`     | Delete a blob                        |
+| `POST`   | `/v2/<name>/blobs/uploads/`                   | `startUpload`    | Initiate a blob upload               |
+| `GET`    | `/v2/<name>/blobs/uploads/<uuid>`             | `getUploadStatus`| Get upload progress                  |
+| `PATCH`  | `/v2/<name>/blobs/uploads/<uuid>`             | `uploadChunk`    | Upload a chunk of data               |
+| `PUT`    | `/v2/<name>/blobs/uploads/<uuid>`             | `completeUpload` | Finalise upload and verify digest    |
+| `DELETE` | `/v2/<name>/blobs/uploads/<uuid>`             | `cancelUpload`   | Cancel an in-progress upload         |
+| `GET`    | `/v2/<name>/tags/list`                        | `listTags`       | List all tags for an image           |
+
+### Name format
+
+`<name>` is the full image path and may contain slashes. The OCI spec reserves `manifests`, `blobs`, and `tags` as path components, so they cannot appear inside an image name — this is what makes the dispatcher's path parsing unambiguous.
+
+```
+/v2/myorg/arm32v7/redis/manifests/latest
+         ───────────────  ─────────  ──────
+         <name>            operation  <reference>
+```
+
+`<reference>` is either a tag (`latest`, `v1.0.0`) or a digest (`sha256:abc123...`).
+`<digest>` is always a digest (`sha256:abc123...`).
+
+---
+
+## Path Parsing
+
+Because image names can contain slashes, pkgatlas does not use Gin's `:name` parameter. Instead, a single `/*path` wildcard captures everything under `/v2/` and `parsePath` splits it:
+
+1. If the path ends with `/tags/list` — everything before it is the name.
+2. If the path contains `/blobs/uploads` — everything before it is the name; everything after is the UUID (may be empty for the POST that starts an upload).
+3. If the path contains `/manifests/` — everything before it is the name; everything after is the reference.
+4. If the path contains `/blobs/` — everything before it is the name; everything after is the digest.
+
+`/blobs/uploads` is checked before `/blobs/` to avoid the prefix matching a blob digest path as an upload.
 
 ---
 
@@ -73,7 +97,7 @@ Everything is content-addressed: every blob and manifest is identified by the SH
 
 ## Pushing a Container
 
-When you run `podman push localhost:8080/myimage:latest`, the following happens:
+When you run `podman push localhost:8080/myorg/alpine:latest`, the following happens:
 
 ### Step 1 — Check API
 
@@ -90,7 +114,7 @@ GET /v2/
 For each layer and the config blob, the client does a HEAD request to avoid re-uploading data the registry already has:
 
 ```
-HEAD /v2/myimage/blobs/sha256:abc123...
+HEAD /v2/myorg/alpine/blobs/sha256:abc123...
 → 200 OK   (already exists, skip upload)
 → 404      (not found, must upload)
 ```
@@ -101,15 +125,15 @@ For each blob that doesn't exist, the client goes through the chunked upload wor
 
 **3a. Initiate the upload** — the registry creates a session and returns a UUID:
 ```
-POST /v2/myimage/blobs/uploads/
+POST /v2/myorg/alpine/blobs/uploads/
 → 202 Accepted
-  Location: /v2/myimage/blobs/uploads/1234567890
+  Location: /v2/myorg/alpine/blobs/uploads/1234567890
   Docker-Upload-UUID: 1234567890
 ```
 
 **3b. Upload the data** — the client streams the blob in one or more chunks:
 ```
-PATCH /v2/myimage/blobs/uploads/1234567890
+PATCH /v2/myorg/alpine/blobs/uploads/1234567890
   body: <binary chunk data>
 → 202 Accepted
   Range: 0-1048575
@@ -117,7 +141,7 @@ PATCH /v2/myimage/blobs/uploads/1234567890
 
 **3c. Complete the upload** — the client signals it is done and provides the expected digest. The registry verifies the digest matches the received data before committing:
 ```
-PUT /v2/myimage/blobs/uploads/1234567890?digest=sha256:abc123...
+PUT /v2/myorg/alpine/blobs/uploads/1234567890?digest=sha256:abc123...
 → 201 Created
   Docker-Content-Digest: sha256:abc123...
 ```
@@ -129,7 +153,7 @@ This repeats for every layer blob and the config blob.
 Once all blobs are uploaded, the client pushes the manifest. The registry verifies that every blob referenced in the manifest exists before accepting it:
 
 ```
-PUT /v2/myimage/manifests/latest
+PUT /v2/myorg/alpine/manifests/latest
   body: {
     "schemaVersion": 2,
     "mediaType": "application/vnd.docker.distribution.manifest.v2+json",
@@ -144,7 +168,7 @@ PUT /v2/myimage/manifests/latest
   }
 → 201 Created
   Docker-Content-Digest: sha256:manifest456...
-  Location: /v2/myimage/manifests/sha256:manifest456...
+  Location: /v2/myorg/alpine/manifests/sha256:manifest456...
 ```
 
 The registry stores the manifest and creates a tag record pointing `latest` → `sha256:manifest456...`.
@@ -153,7 +177,7 @@ The registry stores the manifest and creates a tag record pointing `latest` → 
 
 ## Pulling a Container
 
-When you run `podman pull localhost:8080/myimage:latest`, the following happens:
+When you run `podman pull localhost:8080/myorg/alpine:latest`, the following happens:
 
 ### Step 1 — Check API
 
@@ -168,7 +192,7 @@ GET /v2/
 The client requests the manifest by tag. The registry resolves the tag to a digest and returns the manifest:
 
 ```
-GET /v2/myimage/manifests/latest
+GET /v2/myorg/alpine/manifests/latest
 → 200 OK
   Docker-Content-Digest: sha256:manifest456...
   body: { "config": {...}, "layers": [...] }
@@ -181,7 +205,7 @@ The client reads the manifest to find the list of blobs it needs to download.
 The client downloads the config blob using the digest from the manifest:
 
 ```
-GET /v2/myimage/blobs/sha256:config123...
+GET /v2/myorg/alpine/blobs/sha256:config123...
 → 200 OK
   body: <config json>
 ```
@@ -191,11 +215,11 @@ GET /v2/myimage/blobs/sha256:config123...
 The client downloads each layer blob in parallel:
 
 ```
-GET /v2/myimage/blobs/sha256:layer1...
+GET /v2/myorg/alpine/blobs/sha256:layer1...
 → 200 OK
   body: <gzipped tar archive>
 
-GET /v2/myimage/blobs/sha256:layer2...
+GET /v2/myorg/alpine/blobs/sha256:layer2...
 → 200 OK
   body: <gzipped tar archive>
 ```

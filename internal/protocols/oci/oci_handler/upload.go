@@ -14,7 +14,7 @@ import (
 
 // startUpload initiates blob upload
 func (h *Handler) startUpload(c *gin.Context) {
-	name := c.Param("name")
+	name := c.GetString("imageName")
 
 	_, span := h.tracer.Start(c.Request.Context(), "startUpload",
 		trace.WithAttributes(attribute.String("image.name", name)),
@@ -45,8 +45,8 @@ func (h *Handler) startUpload(c *gin.Context) {
 
 // getUploadStatus returns upload status
 func (h *Handler) getUploadStatus(c *gin.Context) {
-	name := c.Param("name")
-	uuid := c.Param("uuid")
+	name := c.GetString("imageName")
+	uuid := c.GetString("imageParam")
 
 	_, span := h.tracer.Start(c.Request.Context(), "getUploadStatus",
 		trace.WithAttributes(
@@ -70,8 +70,8 @@ func (h *Handler) getUploadStatus(c *gin.Context) {
 
 // uploadChunk handles chunked upload
 func (h *Handler) uploadChunk(c *gin.Context) {
-	name := c.Param("name")
-	uuid := c.Param("uuid")
+	name := c.GetString("imageName")
+	uuid := c.GetString("imageParam")
 
 	ctx, span := h.tracer.Start(c.Request.Context(), "uploadChunk",
 		trace.WithAttributes(
@@ -120,8 +120,8 @@ func (h *Handler) uploadChunk(c *gin.Context) {
 
 // completeUpload finalizes upload
 func (h *Handler) completeUpload(c *gin.Context) {
-	name := c.Param("name")
-	uuid := c.Param("uuid")
+	name := c.GetString("imageName")
+	uuid := c.GetString("imageParam")
 	digest := c.Query("digest")
 
 	ctx, span := h.tracer.Start(c.Request.Context(), "completeUpload",
@@ -215,8 +215,8 @@ func (h *Handler) completeUpload(c *gin.Context) {
 
 // cancelUpload cancels upload
 func (h *Handler) cancelUpload(c *gin.Context) {
-	name := c.Param("name")
-	uuid := c.Param("uuid")
+	name := c.GetString("imageName")
+	uuid := c.GetString("imageParam")
 
 	ctx, span := h.tracer.Start(c.Request.Context(), "cancelUpload",
 		trace.WithAttributes(
