@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -159,17 +160,12 @@ func loggingMiddleware() gin.HandlerFunc {
 
 		c.Next()
 
-		latency := time.Since(start)
-		statusCode := c.Writer.Status()
-		clientIP := c.ClientIP()
-
-		fmt.Printf("[%s] %s %s %d - %v from %s\n",
-			start.Format("2006-01-02 15:04:05"),
-			method,
-			path,
-			statusCode,
-			latency,
-			clientIP,
+		slog.Info("request",
+			"method", method,
+			"path", path,
+			"status", c.Writer.Status(),
+			"latency", time.Since(start),
+			"ip", c.ClientIP(),
 		)
 	}
 }

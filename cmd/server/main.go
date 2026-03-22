@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
@@ -20,7 +21,7 @@ func main() {
 
 	cfg, err := config.Load()
 	if err != nil {
-		fmt.Printf("❌ Error loading config: %v\n", err)
+		slog.Error("error loading config", "error", err)
 		os.Exit(1)
 	}
 	if !cfg.Release {
@@ -44,12 +45,12 @@ func main() {
 			OtlpInsecure: cfg.Otel.OtlpInsecure,
 		})
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "❌ Failed to setup observability: %v\n", err)
+			slog.Error("failed to setup observability", "error", err)
 			os.Exit(1)
 		}
 		defer func() {
 			if err := otelShutdown(ctx); err != nil {
-				fmt.Fprintf(os.Stderr, "⚠️  Error shutting down observability: %v\n", err)
+				slog.Warn("error shutting down observability", "error", err)
 			}
 		}()
 
@@ -62,24 +63,24 @@ func main() {
 	// Initialize storage backend
 	store, err := storage.New(cfg.Storage)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Failed to initialize storage: %v\n", err)
+		slog.Error("failed to initialize storage", "error", err)
 		os.Exit(1)
 	}
 	defer func() {
 		if err := store.Close(); err != nil {
-			fmt.Fprintf(os.Stderr, "⚠️  Error closing storage: %v\n", err)
+			slog.Warn("error closing storage", "error", err)
 		}
 	}()
 
 	// Initialize metadata store (database)
 	meta, err := metadata.New(cfg.Database)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Failed to initialize database: %v\n", err)
+		slog.Error("failed to initialize database", "error", err)
 		os.Exit(1)
 	}
 	defer func() {
 		if err := meta.Close(); err != nil {
-			fmt.Fprintf(os.Stderr, "⚠️  Error closing database: %v\n", err)
+			slog.Warn("error closing database", "error", err)
 		}
 	}()
 
@@ -105,7 +106,7 @@ func main() {
 	// Wait for shutdown signal or error
 	select {
 	case err := <-errChan:
-		fmt.Fprintf(os.Stderr, "❌ Server error: %v\n", err)
+		slog.Error("server error", "error", err)
 		os.Exit(1)
 
 	case sig := <-sigChan:
@@ -117,7 +118,7 @@ func main() {
 
 		// Shutdown server
 		if err := srv.Shutdown(shutdownCtx); err != nil {
-			fmt.Fprintf(os.Stderr, "❌ Shutdown error: %v\n", err)
+			slog.Error("shutdown error", "error", err)
 			os.Exit(1)
 		}
 	}

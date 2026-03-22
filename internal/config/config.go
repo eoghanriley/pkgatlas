@@ -8,6 +8,7 @@ import (
 	"github.com/eoghanriley/pkgatlas/internal/metadata"
 	"github.com/eoghanriley/pkgatlas/internal/observability"
 	"github.com/eoghanriley/pkgatlas/internal/storage"
+	"github.com/joho/godotenv"
 )
 
 // Config holds all application configuration
@@ -24,8 +25,11 @@ type Server struct {
 	Address string // Host:Port to listen on
 }
 
-// Load loads configuration from environment variables with defaults
+// Load loads configuration from a .env file if present, then environment variables
 func Load() (*Config, error) {
+	if err := godotenv.Load(); err != nil && !os.IsNotExist(err) {
+		return nil, fmt.Errorf("failed to load .env file: %w", err)
+	}
 	cfg := &Config{
 		Server: Server{
 			Address: getEnv("SERVER_ADDRESS", ":8080"),

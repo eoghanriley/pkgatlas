@@ -9,6 +9,10 @@ import (
 	"github.com/eoghanriley/pkgatlas/internal/protocols/oci"
 	"github.com/eoghanriley/pkgatlas/internal/storage"
 	"github.com/gin-gonic/gin"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // Handler implements the OCI Distribution Spec
@@ -17,6 +21,7 @@ type Handler struct {
 	metadata metadata.Store
 	ociStore *oci.Store
 	uploads  map[string]*UploadSession // TODO: Move to Valkey
+	tracer   trace.Tracer
 }
 
 // UploadSession tracks an in-progress blob upload
@@ -41,6 +46,7 @@ func NewHandler(store storage.Backend, meta metadata.Store) (*Handler, error) {
 		metadata: meta,
 		ociStore: ociStore,
 		uploads:  make(map[string]*UploadSession),
+		tracer:   otel.Tracer("pkgatlas/oci"),
 	}, nil
 }
 
@@ -77,13 +83,27 @@ func (h *Handler) RegisterRoutes(router *gin.Engine) {
 
 // checkAPI returns 200 to indicate this is an OCI registry
 func (h *Handler) checkAPI(c *gin.Context) {
+	_, span := h.tracer.Start(c.Request.Context(), "checkAPI")
+	defer span.End()
+
 	c.Header("Docker-Distribution-API-Version", "registry/2.0")
 	c.JSON(200, gin.H{})
 }
 
 // Helper functions
 
+// sendError writes an OCI-spec error response and records the error on the active span.
 func (h *Handler) sendError(c *gin.Context, status int, code, message string) {
+	span := trace.SpanFromContext(c.Request.Context())
+	span.SetStatus(codes.Error, message)
+	span.AddEvent("error",
+		trace.WithAttributes(
+			attribute.String("error.code", code),
+			attribute.String("error.message", message),
+			attribute.Int("http.status_code", status),
+		),
+	)
+
 	c.JSON(status, gin.H{
 		"errors": []gin.H{
 			{

@@ -15,6 +15,7 @@ import (
 	"github.com/eoghanriley/pkgatlas/internal/metadata"
 	"github.com/eoghanriley/pkgatlas/internal/storage"
 	"github.com/gin-gonic/gin"
+	"go.opentelemetry.io/otel/trace/noop"
 	"gorm.io/gorm"
 )
 
@@ -159,6 +160,7 @@ func newTestHandler(stor storage.Backend, meta metadata.Store) *Handler {
 		metadata: meta,
 		ociStore: nil,
 		uploads:  make(map[string]*UploadSession),
+		tracer:   noop.NewTracerProvider().Tracer(""),
 	}
 }
 

@@ -11,6 +11,9 @@ services:
       - "4318:4318"    # OTLP HTTP receiver
     environment:
       - COLLECTOR_OTLP_ENABLED=true
+      - QUERY_UI_CONFIG=/etc/jaeger/ui-config.json
+    volumes:
+      - ./configs/jaeger-ui.json:/etc/jaeger/ui-config.json:ro,z
     networks:
       - pkgatlas
 

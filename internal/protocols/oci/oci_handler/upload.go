@@ -8,11 +8,18 @@ import (
 
 	"github.com/eoghanriley/pkgatlas/internal/metadata"
 	"github.com/gin-gonic/gin"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // startUpload initiates blob upload
 func (h *Handler) startUpload(c *gin.Context) {
 	name := c.Param("name")
+
+	_, span := h.tracer.Start(c.Request.Context(), "startUpload",
+		trace.WithAttributes(attribute.String("image.name", name)),
+	)
+	defer span.End()
 
 	uuid := fmt.Sprintf("%d", time.Now().UnixNano())
 	session := &UploadSession{
@@ -23,6 +30,11 @@ func (h *Handler) startUpload(c *gin.Context) {
 	}
 
 	h.uploads[uuid] = session
+
+	span.AddEvent("upload session created", trace.WithAttributes(
+		attribute.String("upload.uuid", uuid),
+		attribute.String("image.name", name),
+	))
 
 	uploadURL := fmt.Sprintf("/v2/%s/blobs/uploads/%s", name, uuid)
 	c.Header("Location", uploadURL)
@@ -36,8 +48,17 @@ func (h *Handler) getUploadStatus(c *gin.Context) {
 	name := c.Param("name")
 	uuid := c.Param("uuid")
 
+	_, span := h.tracer.Start(c.Request.Context(), "getUploadStatus",
+		trace.WithAttributes(
+			attribute.String("image.name", name),
+			attribute.String("upload.uuid", uuid),
+		),
+	)
+	defer span.End()
+
 	session, exists := h.uploads[uuid]
 	if !exists || session.ImageName != name {
+		span.AddEvent("upload session not found", trace.WithAttributes(attribute.String("upload.uuid", uuid)))
 		h.sendError(c, 404, "BLOB_UPLOAD_UNKNOWN", "upload not found")
 		return
 	}
@@ -51,10 +72,18 @@ func (h *Handler) getUploadStatus(c *gin.Context) {
 func (h *Handler) uploadChunk(c *gin.Context) {
 	name := c.Param("name")
 	uuid := c.Param("uuid")
-	ctx := c.Request.Context()
+
+	ctx, span := h.tracer.Start(c.Request.Context(), "uploadChunk",
+		trace.WithAttributes(
+			attribute.String("image.name", name),
+			attribute.String("upload.uuid", uuid),
+		),
+	)
+	defer span.End()
 
 	session, exists := h.uploads[uuid]
 	if !exists || session.ImageName != name {
+		span.AddEvent("upload session not found", trace.WithAttributes(attribute.String("upload.uuid", uuid)))
 		h.sendError(c, 404, "BLOB_UPLOAD_UNKNOWN", "upload not found")
 		return
 	}
@@ -77,6 +106,12 @@ func (h *Handler) uploadChunk(c *gin.Context) {
 
 	session.Size = int64(len(fullData))
 
+	span.AddEvent("chunk stored", trace.WithAttributes(
+		attribute.String("upload.uuid", uuid),
+		attribute.Int("chunk.size", len(chunkData)),
+		attribute.Int64("upload.total_size", session.Size),
+	))
+
 	c.Header("Docker-Upload-UUID", uuid)
 	c.Header("Range", fmt.Sprintf("0-%d", session.Size-1))
 	c.Header("Location", fmt.Sprintf("/v2/%s/blobs/uploads/%s", name, uuid))
@@ -88,7 +123,15 @@ func (h *Handler) completeUpload(c *gin.Context) {
 	name := c.Param("name")
 	uuid := c.Param("uuid")
 	digest := c.Query("digest")
-	ctx := c.Request.Context()
+
+	ctx, span := h.tracer.Start(c.Request.Context(), "completeUpload",
+		trace.WithAttributes(
+			attribute.String("image.name", name),
+			attribute.String("upload.uuid", uuid),
+			attribute.String("blob.digest", digest),
+		),
+	)
+	defer span.End()
 
 	if digest == "" {
 		h.sendError(c, 400, "DIGEST_INVALID", "digest required")
@@ -97,6 +140,7 @@ func (h *Handler) completeUpload(c *gin.Context) {
 
 	session, exists := h.uploads[uuid]
 	if !exists || session.ImageName != name {
+		span.AddEvent("upload session not found", trace.WithAttributes(attribute.String("upload.uuid", uuid)))
 		h.sendError(c, 404, "BLOB_UPLOAD_UNKNOWN", "upload not found")
 		return
 	}
@@ -115,6 +159,10 @@ func (h *Handler) completeUpload(c *gin.Context) {
 	// Verify digest
 	actualDigest := fmt.Sprintf("sha256:%x", sha256.Sum256(uploadedData))
 	if actualDigest != digest {
+		span.AddEvent("digest mismatch", trace.WithAttributes(
+			attribute.String("expected", digest),
+			attribute.String("actual", actualDigest),
+		))
 		h.sendError(c, 400, "DIGEST_INVALID", "digest mismatch")
 		return
 	}
@@ -155,6 +203,11 @@ func (h *Handler) completeUpload(c *gin.Context) {
 	}
 	delete(h.uploads, uuid)
 
+	span.AddEvent("upload complete", trace.WithAttributes(
+		attribute.String("digest", digest),
+		attribute.Int64("size", blob.Size),
+	))
+
 	c.Header("Docker-Content-Digest", digest)
 	c.Header("Location", fmt.Sprintf("/v2/%s/blobs/%s", name, digest))
 	c.Status(201)
@@ -164,10 +217,18 @@ func (h *Handler) completeUpload(c *gin.Context) {
 func (h *Handler) cancelUpload(c *gin.Context) {
 	name := c.Param("name")
 	uuid := c.Param("uuid")
-	ctx := c.Request.Context()
+
+	ctx, span := h.tracer.Start(c.Request.Context(), "cancelUpload",
+		trace.WithAttributes(
+			attribute.String("image.name", name),
+			attribute.String("upload.uuid", uuid),
+		),
+	)
+	defer span.End()
 
 	session, exists := h.uploads[uuid]
 	if !exists || session.ImageName != name {
+		span.AddEvent("upload session not found", trace.WithAttributes(attribute.String("upload.uuid", uuid)))
 		h.sendError(c, 404, "BLOB_UPLOAD_UNKNOWN", "upload not found")
 		return
 	}
@@ -178,5 +239,7 @@ func (h *Handler) cancelUpload(c *gin.Context) {
 		return
 	}
 	delete(h.uploads, uuid)
+
+	span.AddEvent("upload cancelled", trace.WithAttributes(attribute.String("upload.uuid", uuid)))
 	c.Status(204)
 }

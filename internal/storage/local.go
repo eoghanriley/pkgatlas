@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 )
@@ -163,7 +164,7 @@ func (l *Local) PutReader(ctx context.Context, key string, reader io.Reader) err
 	}
 	defer func() {
 		if err := file.Close(); err != nil {
-			fmt.Fprintf(os.Stderr, "failed to close file: %v\n", err)
+			slog.Warn("failed to close file", "error", err)
 		}
 	}()
 
