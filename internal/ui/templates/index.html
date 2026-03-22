@@ -19,43 +19,78 @@
     <span class="text-zinc-400">registry</span>
   </nav>
 
-  <div class="max-w-4xl mx-auto px-6 py-10">
-    <h1 class="text-white text-lg font-semibold mb-1">OCI Images</h1>
-    <p class="text-zinc-500 text-sm mb-6">Container images stored in this registry</p>
+  <div class="max-w-4xl mx-auto px-6 py-10 space-y-10">
 
-    {{if .Images}}
-    <div class="rounded-lg border border-zinc-800 overflow-hidden">
-      <table class="w-full text-sm">
-        <thead class="bg-zinc-900 text-zinc-500 text-xs uppercase tracking-wider">
-          <tr>
-            <th class="text-left px-4 py-3">Name</th>
-            <th class="text-left px-4 py-3">Tags</th>
-            <th class="text-left px-4 py-3">Downloads</th>
-            <th class="text-left px-4 py-3">Last Push</th>
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-zinc-800">
-          {{range .Images}}
-          <tr class="hover:bg-zinc-900 transition-colors">
-            <td class="px-4 py-3">
-              <a href="/ui/oci/{{.Name}}" class="text-blue-400 hover:text-blue-300 font-medium">{{.Name}}</a>
-            </td>
-            <td class="px-4 py-3">
-              <span class="bg-blue-950 text-blue-400 border border-blue-800 text-xs px-2 py-0.5 rounded-full">{{.TagCount}}</span>
-            </td>
-            <td class="px-4 py-3 text-zinc-400">{{.Downloads}}</td>
-            <td class="px-4 py-3 text-zinc-500">{{timeAgo .UpdatedAt}}</td>
-          </tr>
-          {{end}}
-        </tbody>
-      </table>
+    {{/* OCI Images */}}
+    <div>
+      <h2 class="text-white text-base font-semibold mb-1">OCI Images</h2>
+      <p class="text-zinc-500 text-sm mb-4">Container images stored in this registry</p>
+      {{if .Images}}
+      <div class="rounded-lg border border-zinc-800 overflow-hidden">
+        <table class="w-full text-sm">
+          <thead class="bg-zinc-900 text-zinc-500 text-xs uppercase tracking-wider">
+            <tr>
+              <th class="text-left px-4 py-3 w-1/2">Name</th>
+              <th class="text-left px-4 py-3 w-24">Tags</th>
+              <th class="text-left px-4 py-3 w-32">Downloads</th>
+              <th class="text-left px-4 py-3">Last Push</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-zinc-800">
+            {{range .Images}}
+            <tr class="hover:bg-zinc-900 transition-colors">
+              <td class="px-4 py-3"><a href="/ui/oci/{{.Name}}" class="text-blue-400 hover:text-blue-300 font-medium">{{.Name}}</a></td>
+              <td class="px-4 py-3"><span class="bg-blue-950 text-blue-400 border border-blue-800 text-xs px-2 py-0.5 rounded-full">{{.TagCount}}</span></td>
+              <td class="px-4 py-3 text-zinc-400">{{.Downloads}}</td>
+              <td class="px-4 py-3 text-zinc-500">{{timeAgo .UpdatedAt}}</td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+      {{else}}
+      <div class="rounded-lg border border-zinc-800 px-6 py-10 text-center">
+        <p class="text-zinc-500 mb-2">No images pushed yet.</p>
+        <code class="text-zinc-400 text-xs">podman push localhost:8080/myorg/myimage:latest --tls-verify=false</code>
+      </div>
+      {{end}}
     </div>
-    {{else}}
-    <div class="rounded-lg border border-zinc-800 px-6 py-16 text-center">
-      <p class="text-zinc-500 mb-2">No images pushed yet.</p>
-      <code class="text-zinc-400 text-xs">podman push localhost:8080/myimage:latest --tls-verify=false</code>
+
+    {{/* Artifacts */}}
+    <div>
+      <h2 class="text-white text-base font-semibold mb-1">Artifacts</h2>
+      <p class="text-zinc-500 text-sm mb-4">Generic versioned files stored in this registry</p>
+      {{if .Artifacts}}
+      <div class="rounded-lg border border-zinc-800 overflow-hidden">
+        <table class="w-full text-sm">
+          <thead class="bg-zinc-900 text-zinc-500 text-xs uppercase tracking-wider">
+            <tr>
+              <th class="text-left px-4 py-3 w-1/2">Name</th>
+              <th class="text-left px-4 py-3 w-24">Versions</th>
+              <th class="text-left px-4 py-3 w-32">Downloads</th>
+              <th class="text-left px-4 py-3">Last Upload</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-zinc-800">
+            {{range .Artifacts}}
+            <tr class="hover:bg-zinc-900 transition-colors">
+              <td class="px-4 py-3"><a href="/ui/artifact/{{.Name}}" class="text-blue-400 hover:text-blue-300 font-medium">{{.Name}}</a></td>
+              <td class="px-4 py-3"><span class="bg-violet-950 text-violet-400 border border-violet-800 text-xs px-2 py-0.5 rounded-full">{{.VersionCount}}</span></td>
+              <td class="px-4 py-3 text-zinc-400">{{.Downloads}}</td>
+              <td class="px-4 py-3 text-zinc-500">{{timeAgo .UpdatedAt}}</td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+      {{else}}
+      <div class="rounded-lg border border-zinc-800 px-6 py-10 text-center">
+        <p class="text-zinc-500 mb-2">No artifacts uploaded yet.</p>
+        <code class="text-zinc-400 text-xs">curl -T myfile.tar.gz http://localhost:8080/artifacts/myorg/mytool/1.0.0/myfile.tar.gz</code>
+      </div>
+      {{end}}
     </div>
-    {{end}}
+
   </div>
 
   <script src="https://unpkg.com/htmx.org@2.0.4" integrity="sha384-HGfztofotfshcF7+8n44JQL2oJmowVChPTg48S+jvZoztPfvwD79OC/LTtG6dMp+" crossorigin="anonymous"></script>
