@@ -31,7 +31,7 @@ func Load() (*Config, error) {
 			Address: getEnv("SERVER_ADDRESS", ":8080"),
 		},
 		Otel: observability.Config{
-			Enabled:        getEnvBool("OTEL_ENABLED", true),
+			Enabled:        getEnvBool("OTEL_ENABLED", false),
 			ServiceName:    getEnv("OTEL_SERVICE_NAME", "pkgatlas"),
 			ServiceVersion: getEnv("OTEL_SERVICE_VERSION", "0.0.1"),
 
