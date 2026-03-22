@@ -10,6 +10,7 @@ import (
 	"github.com/eoghanriley/pkgatlas/internal/metadata"
 	"github.com/eoghanriley/pkgatlas/internal/protocols/oci/oci_handler"
 	"github.com/eoghanriley/pkgatlas/internal/storage"
+	"github.com/eoghanriley/pkgatlas/internal/ui"
 	"github.com/gin-gonic/gin"
 	"go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin"
 )
@@ -102,6 +103,12 @@ func (s *Server) setupRoutes() error {
 		return fmt.Errorf("failed to create OCI handler: %w", err)
 	}
 	ociHandler.RegisterRoutes(s.router)
+
+	uiHandler, err := ui.NewHandler(s.metadata)
+	if err != nil {
+		return fmt.Errorf("failed to create UI handler: %w", err)
+	}
+	uiHandler.RegisterRoutes(s.router)
 
 	return nil
 }
