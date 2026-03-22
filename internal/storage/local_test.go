@@ -44,7 +44,9 @@ func TestNewLocal_EmptyPath_UsesDefault(t *testing.T) {
 	}
 	// cleanup the created directory
 	t.Cleanup(func() {
-		os.RemoveAll("./data/")
+		if err := os.RemoveAll("./data/"); err != nil {
+			t.Errorf("failed to clean up default storage dir: %v", err)
+		}
 	})
 }
 
@@ -268,7 +270,11 @@ func TestGetReader_ReturnsData(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetReader failed: %v", err)
 	}
-	defer rc.Close()
+	defer func() {
+		if err := rc.Close(); err != nil {
+			t.Errorf("failed to close reader: %v", err)
+		}
+	}()
 
 	var buf bytes.Buffer
 	if _, err := buf.ReadFrom(rc); err != nil {

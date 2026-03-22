@@ -65,7 +65,11 @@ func main() {
 		fmt.Fprintf(os.Stderr, "Failed to initialize storage: %v\n", err)
 		os.Exit(1)
 	}
-	defer store.Close()
+	defer func() {
+		if err := store.Close(); err != nil {
+			fmt.Fprintf(os.Stderr, "⚠️  Error closing storage: %v\n", err)
+		}
+	}()
 
 	// Initialize metadata store (database)
 	meta, err := metadata.New(cfg.Database)
@@ -73,7 +77,11 @@ func main() {
 		fmt.Fprintf(os.Stderr, "Failed to initialize database: %v\n", err)
 		os.Exit(1)
 	}
-	defer meta.Close()
+	defer func() {
+		if err := meta.Close(); err != nil {
+			fmt.Fprintf(os.Stderr, "⚠️  Error closing database: %v\n", err)
+		}
+	}()
 
 	// Start server
 	srv := server.New(cfg.Server.Address, cfg.Release, store, meta)

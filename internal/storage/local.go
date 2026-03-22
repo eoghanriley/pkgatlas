@@ -161,7 +161,11 @@ func (l *Local) PutReader(ctx context.Context, key string, reader io.Reader) err
 	if err != nil {
 		return fmt.Errorf("failed to create file: %w", err)
 	}
-	defer file.Close()
+	defer func() {
+		if err := file.Close(); err != nil {
+			fmt.Fprintf(os.Stderr, "failed to close file: %v\n", err)
+		}
+	}()
 
 	// Copy data
 	if _, err := io.Copy(file, reader); err != nil {

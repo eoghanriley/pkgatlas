@@ -100,7 +100,9 @@ func Setup(ctx context.Context, cfg Config) (shutdown func(context.Context) erro
 		}
 		if err != nil {
 			if tracerProvider != nil {
-				tracerProvider.Shutdown(ctx)
+				if shutdownErr := tracerProvider.Shutdown(ctx); shutdownErr != nil {
+					err = fmt.Errorf("failed to shutdown tracer provider: %w", shutdownErr)
+				}
 			}
 			return nil, fmt.Errorf("failed to setup metrics: %w", err)
 		}

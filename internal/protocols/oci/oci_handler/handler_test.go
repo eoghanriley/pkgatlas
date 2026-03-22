@@ -143,7 +143,7 @@ func (m *mockMetaStore) IncrementDownloads(_ context.Context, pkgType, name stri
 }
 
 func (m *mockMetaStore) DB() *gorm.DB { return nil }
-func (m *mockMetaStore) Close() error  { return nil }
+func (m *mockMetaStore) Close() error { return nil }
 
 // ensure mockMetaStore satisfies the interface at compile time
 var _ metadata.Store = (*mockMetaStore)(nil)
