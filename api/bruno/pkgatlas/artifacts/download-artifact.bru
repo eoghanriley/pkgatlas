@@ -1,0 +1,15 @@
+meta {
+  name: download artifact
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{host}}/artifacts/{{artifact}}/{{version}}/{{filename}}
+  body: none
+  auth: inherit
+}
+
+settings {
+  encodeUrl: false
+}

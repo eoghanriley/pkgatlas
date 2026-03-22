@@ -1,0 +1,15 @@
+meta {
+  name: head artifact
+  type: http
+  seq: 3
+}
+
+head {
+  url: {{host}}/artifacts/{{artifact}}/{{version}}/{{filename}}
+  body: none
+  auth: inherit
+}
+
+settings {
+  encodeUrl: false
+}

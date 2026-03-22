@@ -1,0 +1,15 @@
+meta {
+  name: list versions
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{host}}/artifacts/{{artifact}}/versions
+  body: none
+  auth: inherit
+}
+
+settings {
+  encodeUrl: false
+}
