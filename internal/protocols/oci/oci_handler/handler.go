@@ -16,7 +16,7 @@ type Handler struct {
 	storage  storage.Backend
 	metadata metadata.Store
 	ociStore *oci.Store
-	uploads  map[string]*UploadSession // TODO: Move to Redis
+	uploads  map[string]*UploadSession // TODO: Move to Valkey
 }
 
 // UploadSession tracks an in-progress blob upload
