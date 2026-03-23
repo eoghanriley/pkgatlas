@@ -1,0 +1,19 @@
+meta {
+  name: upload artifact
+  type: http
+  seq: 1
+}
+
+put {
+  url: {{host}}/artifacts/{{artifact}}/{{version}}/{{filename}}
+  body: file
+  auth: inherit
+}
+
+body:file {
+  @file: {{filepath}}
+}
+
+settings {
+  encodeUrl: false
+}

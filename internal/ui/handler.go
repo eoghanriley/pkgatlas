@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/eoghanriley/pkgatlas/internal/metadata"
+	"github.com/eoghanriley/pkgatlas/internal/protocols/artifact"
 	oci "github.com/eoghanriley/pkgatlas/internal/protocols/oci"
 	"github.com/gin-gonic/gin"
 )
@@ -18,9 +19,10 @@ var templateFiles embed.FS
 
 // Handler serves the browser UI.
 type Handler struct {
-	meta     metadata.Store
-	ociStore *oci.Store
-	tmpl     *template.Template
+	meta          metadata.Store
+	ociStore      *oci.Store
+	artifactStore *artifact.Store
+	tmpl          *template.Template
 }
 
 // NewHandler creates a UI handler and parses embedded templates.
@@ -28,6 +30,11 @@ func NewHandler(meta metadata.Store) (*Handler, error) {
 	ociStore, err := oci.NewStore(meta.DB())
 	if err != nil {
 		return nil, fmt.Errorf("failed to create OCI store for UI: %w", err)
+	}
+
+	artifactStore, err := artifact.NewStore(meta.DB())
+	if err != nil {
+		return nil, fmt.Errorf("failed to create artifact store for UI: %w", err)
 	}
 
 	funcMap := template.FuncMap{
@@ -42,9 +49,10 @@ func NewHandler(meta metadata.Store) (*Handler, error) {
 	}
 
 	return &Handler{
-		meta:     meta,
-		ociStore: ociStore,
-		tmpl:     tmpl,
+		meta:          meta,
+		ociStore:      ociStore,
+		artifactStore: artifactStore,
+		tmpl:          tmpl,
 	}, nil
 }
 
@@ -52,11 +60,27 @@ func NewHandler(meta metadata.Store) (*Handler, error) {
 func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	ui := r.Group("/ui")
 	ui.GET("/", h.handleIndex)
-	ui.GET("/oci/:name", h.handleImage)
-	ui.GET("/oci/:name/manifests/:digest", h.handleManifest)
+	ui.GET("/oci/*path", h.dispatchOCI)
+	ui.GET("/artifact/*name", h.handleArtifact)
 }
 
-// imageSummary holds the data shown per image on the index page.
+// dispatchOCI routes /ui/oci/*path to either the image page or the manifest page.
+// Paths containing /manifests/ are manifest detail; everything else is image detail.
+func (h *Handler) dispatchOCI(c *gin.Context) {
+	path := strings.TrimPrefix(c.Param("path"), "/")
+	const op = "/manifests/"
+	if idx := strings.Index(path, op); idx != -1 {
+		c.Set("imageName", path[:idx])
+		c.Set("manifestDigest", path[idx+len(op):])
+		h.handleManifest(c)
+		return
+	}
+	c.Set("imageName", path)
+	h.handleImage(c)
+}
+
+// ---- index ----
+
 type imageSummary struct {
 	Name      string
 	TagCount  int
@@ -64,20 +88,27 @@ type imageSummary struct {
 	UpdatedAt time.Time
 }
 
+type artifactSummary struct {
+	Name         string
+	VersionCount int
+	Downloads    int64
+	UpdatedAt    time.Time
+}
+
 func (h *Handler) handleIndex(c *gin.Context) {
-	var packages []metadata.Package
-	if err := h.meta.DB().WithContext(c.Request.Context()).
-		Where("type = ?", "oci").
-		Order("name ASC").
-		Find(&packages).Error; err != nil {
+	ctx := c.Request.Context()
+
+	var ociPkgs []metadata.Package
+	if err := h.meta.DB().WithContext(ctx).
+		Where("type = ?", "oci").Order("name ASC").Find(&ociPkgs).Error; err != nil {
 		c.String(http.StatusInternalServerError, "database error: %v", err)
 		return
 	}
 
-	summaries := make([]imageSummary, 0, len(packages))
-	for _, pkg := range packages {
-		tags, _ := h.ociStore.ListTags(c.Request.Context(), pkg.ID)
-		summaries = append(summaries, imageSummary{
+	images := make([]imageSummary, 0, len(ociPkgs))
+	for _, pkg := range ociPkgs {
+		tags, _ := h.ociStore.ListTags(ctx, pkg.ID)
+		images = append(images, imageSummary{
 			Name:      pkg.Name,
 			TagCount:  len(tags),
 			Downloads: pkg.Downloads,
@@ -85,11 +116,34 @@ func (h *Handler) handleIndex(c *gin.Context) {
 		})
 	}
 
-	h.render(c, "index.html", gin.H{"Images": summaries})
+	var artifactPkgs []metadata.Package
+	if err := h.meta.DB().WithContext(ctx).
+		Where("type = ?", "artifact").Order("name ASC").Find(&artifactPkgs).Error; err != nil {
+		c.String(http.StatusInternalServerError, "database error: %v", err)
+		return
+	}
+
+	artifacts := make([]artifactSummary, 0, len(artifactPkgs))
+	for _, pkg := range artifactPkgs {
+		versions, _ := h.artifactStore.ListVersions(ctx, pkg.ID)
+		artifacts = append(artifacts, artifactSummary{
+			Name:         pkg.Name,
+			VersionCount: len(versions),
+			Downloads:    pkg.Downloads,
+			UpdatedAt:    pkg.UpdatedAt,
+		})
+	}
+
+	h.render(c, "index.html", gin.H{
+		"Images":    images,
+		"Artifacts": artifacts,
+	})
 }
 
+// ---- OCI ----
+
 func (h *Handler) handleImage(c *gin.Context) {
-	name := c.Param("name")
+	name := c.GetString("imageName")
 
 	pkg, err := h.meta.GetPackage(c.Request.Context(), "oci", name)
 	if err != nil {
@@ -110,8 +164,8 @@ func (h *Handler) handleImage(c *gin.Context) {
 }
 
 func (h *Handler) handleManifest(c *gin.Context) {
-	name := c.Param("name")
-	digest := c.Param("digest")
+	name := c.GetString("imageName")
+	digest := c.GetString("manifestDigest")
 
 	manifest, err := h.ociStore.GetManifest(c.Request.Context(), digest)
 	if err != nil {
@@ -131,14 +185,37 @@ func (h *Handler) handleManifest(c *gin.Context) {
 	})
 }
 
+// ---- Artifact ----
+
+func (h *Handler) handleArtifact(c *gin.Context) {
+	name := strings.TrimPrefix(c.Param("name"), "/")
+
+	pkg, err := h.meta.GetPackage(c.Request.Context(), "artifact", name)
+	if err != nil {
+		c.String(http.StatusNotFound, "artifact not found: %s", name)
+		return
+	}
+
+	versions, err := h.artifactStore.ListVersions(c.Request.Context(), pkg.ID)
+	if err != nil {
+		c.String(http.StatusInternalServerError, "database error: %v", err)
+		return
+	}
+
+	h.render(c, "artifact.html", gin.H{
+		"Name":     name,
+		"Versions": versions,
+	})
+}
+
+// ---- shared ----
+
 func (h *Handler) render(c *gin.Context, name string, data any) {
 	c.Header("Content-Type", "text/html; charset=utf-8")
 	if err := h.tmpl.ExecuteTemplate(c.Writer, name, data); err != nil {
 		c.String(http.StatusInternalServerError, "template error: %v", err)
 	}
 }
-
-// Template helpers
 
 func humanSize(bytes int64) string {
 	if bytes < 1024 {

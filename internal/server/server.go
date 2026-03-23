@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/eoghanriley/pkgatlas/internal/metadata"
+	"github.com/eoghanriley/pkgatlas/internal/protocols/artifact/artifact_handler"
 	"github.com/eoghanriley/pkgatlas/internal/protocols/oci/oci_handler"
 	"github.com/eoghanriley/pkgatlas/internal/storage"
 	"github.com/eoghanriley/pkgatlas/internal/ui"
@@ -103,6 +104,12 @@ func (s *Server) setupRoutes() error {
 		return fmt.Errorf("failed to create OCI handler: %w", err)
 	}
 	ociHandler.RegisterRoutes(s.router)
+
+	artifactHandler, err := artifact_handler.NewHandler(s.storage, s.metadata)
+	if err != nil {
+		return fmt.Errorf("failed to create artifact handler: %w", err)
+	}
+	artifactHandler.RegisterRoutes(s.router)
 
 	uiHandler, err := ui.NewHandler(s.metadata)
 	if err != nil {
