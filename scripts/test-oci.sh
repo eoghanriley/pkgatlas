@@ -1,9 +1,22 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+usage() {
+  echo "Usage: $0 [image]"
+  echo ""
+  echo "  image  image to push/pull (default: alpine:latest)"
+  echo ""
+  echo "Example: $0 ubuntu:24.04"
+  exit 1
+}
+
+if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+  usage
+fi
+
 REGISTRY="${REGISTRY:-localhost:8080}"
-IMAGE="alpine:latest"
-LOCAL_TAG="${REGISTRY}/alpine:latest"
+IMAGE="${1:-alpine:latest}"
+LOCAL_TAG="${REGISTRY}/${IMAGE}"
 
 echo "==> Pulling ${IMAGE} from Docker Hub..."
 podman pull "${IMAGE}"
