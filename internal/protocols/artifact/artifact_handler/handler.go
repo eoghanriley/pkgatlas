@@ -55,6 +55,7 @@ func (h *Handler) dispatch(c *gin.Context) {
 	if strings.HasSuffix(path, "/versions") {
 		name := strings.TrimSuffix(path, "/versions")
 		c.Set("artifactName", name)
+		trace.SpanFromContext(c.Request.Context()).SetName("GET /artifacts/versions")
 		h.listVersions(c)
 		return
 	}
@@ -67,6 +68,7 @@ func (h *Handler) dispatch(c *gin.Context) {
 	c.Set("artifactName", name)
 	c.Set("artifactVersion", version)
 	c.Set("artifactFilename", filename)
+	trace.SpanFromContext(c.Request.Context()).SetName("GET /artifacts/download")
 	h.download(c)
 }
 

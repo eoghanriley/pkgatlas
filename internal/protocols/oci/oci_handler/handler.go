@@ -81,6 +81,10 @@ func (h *Handler) dispatch(c *gin.Context) {
 	c.Set("imageParam", param)
 
 	method := c.Request.Method
+
+	// Rename the span so Jaeger shows the operation rather than the wildcard route.
+	trace.SpanFromContext(c.Request.Context()).SetName(method + " /v2/" + op)
+
 	switch op {
 	case "manifests":
 		switch method {

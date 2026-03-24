@@ -17,6 +17,7 @@ import (
 // upload stores an artifact version.
 // PUT /artifacts/{name...}/{version}/{filename}
 func (h *Handler) upload(c *gin.Context) {
+	trace.SpanFromContext(c.Request.Context()).SetName("PUT /artifacts")
 	path := strings.TrimPrefix(c.Param("path"), "/")
 	name, version, filename, ok := parsePath(path)
 	if !ok {
@@ -145,6 +146,7 @@ func (h *Handler) download(c *gin.Context) {
 // head checks whether an artifact version exists.
 // HEAD /artifacts/{name...}/{version}/{filename}
 func (h *Handler) head(c *gin.Context) {
+	trace.SpanFromContext(c.Request.Context()).SetName("HEAD /artifacts")
 	path := strings.TrimPrefix(c.Param("path"), "/")
 	name, version, _, ok := parsePath(path)
 	if !ok {
@@ -180,6 +182,7 @@ func (h *Handler) head(c *gin.Context) {
 // delete removes an artifact version.
 // DELETE /artifacts/{name...}/{version}/{filename}
 func (h *Handler) delete(c *gin.Context) {
+	trace.SpanFromContext(c.Request.Context()).SetName("DELETE /artifacts")
 	path := strings.TrimPrefix(c.Param("path"), "/")
 	name, version, _, ok := parsePath(path)
 	if !ok {
