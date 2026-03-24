@@ -12,7 +12,7 @@ type Manifest struct {
 	CreatedAt    time.Time
 	PackageID    uint `gorm:"index"`
 	Package      metadata.Package
-	Digest       string `gorm:"uniqueIndex"` // "sha256:abc123..."
+	Digest       string // "sha256:abc123..."
 	MediaType    string
 	Size         int64
 	StorageKey   string

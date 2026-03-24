@@ -26,7 +26,7 @@ type Blob struct {
 	PackageID uint `gorm:"index"`
 	Package   Package
 
-	Digest     string `gorm:"uniqueIndex"` // "sha256:abc123..."
+	Digest     string // "sha256:abc123..."
 	Size       int64
 	StorageKey string
 	MediaType  string
