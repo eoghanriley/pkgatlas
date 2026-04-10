@@ -170,9 +170,6 @@ func (h *Handler) putManifest(c *gin.Context) {
 	// Read manifest
 	manifestData, err := io.ReadAll(c.Request.Body)
 	if err != nil {
-		span.RecordError(err)
-		span.SetStatus(codes.Error, "invalid_request")
-		span.SetAttributes(attribute.String("error.type", "validation"))
 		h.sendError(c, 400, "MANIFEST_INVALID", "failed to read manifest")
 		return
 	}
@@ -193,9 +190,6 @@ func (h *Handler) putManifest(c *gin.Context) {
 	}
 
 	if err := json.Unmarshal(manifestData, &manifestObj); err != nil {
-		span.RecordError(err)
-		span.SetStatus(codes.Error, "invalid_request")
-		span.SetAttributes(attribute.String("error.type", "validation"))
 		h.sendError(c, 400, "MANIFEST_INVALID", "invalid JSON")
 		return
 	}

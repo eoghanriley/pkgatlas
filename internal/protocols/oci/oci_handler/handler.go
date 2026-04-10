@@ -190,7 +190,9 @@ func (h *Handler) checkAPI(c *gin.Context) {
 // sendError writes an OCI-spec error response and records the error on the active span.
 func (h *Handler) sendError(c *gin.Context, status int, code, message string) {
 	span := trace.SpanFromContext(c.Request.Context())
-	span.SetStatus(codes.Error, message)
+	if status >= 500 {
+		span.SetStatus(codes.Error, message)
+	}
 	span.AddEvent("error",
 		trace.WithAttributes(
 			attribute.String("error.code", code),

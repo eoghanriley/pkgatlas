@@ -92,9 +92,7 @@ func (s *Store) GetVersion(ctx context.Context, packageID uint, version string) 
 		First(&v).Error
 
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		span.SetAttributes(attribute.String("error.type", "not_found"))
-		span.RecordError(err)
-		span.SetStatus(codes.Error, "not_found")
+		span.SetAttributes(attribute.Bool("version.found", false))
 		return nil, fmt.Errorf("version not found: %s", version)
 	}
 	if err != nil {
@@ -160,11 +158,8 @@ func (s *Store) DeleteVersion(ctx context.Context, packageID uint, version strin
 		return fmt.Errorf("failed to delete version: %w", result.Error)
 	}
 	if result.RowsAffected == 0 {
-		err := fmt.Errorf("version not found: %s", version)
-		span.SetAttributes(attribute.String("error.type", "not_found"))
-		span.RecordError(err)
-		span.SetStatus(codes.Error, "not_found")
-		return err
+		span.SetAttributes(attribute.Bool("version.found", false))
+		return fmt.Errorf("version not found: %s", version)
 	}
 
 	return nil

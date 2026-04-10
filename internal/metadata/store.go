@@ -155,9 +155,7 @@ func (s *store) GetPackage(ctx context.Context, pkgType, name string) (*Package,
 		First(&pkg).Error
 
 	if err == gorm.ErrRecordNotFound {
-		span.SetAttributes(attribute.String("error.type", "not_found"))
-		span.RecordError(err)
-		span.SetStatus(codes.Error, "not_found")
+		span.SetAttributes(attribute.Bool("package.found", false))
 		return nil, fmt.Errorf("package not found: %s/%s", pkgType, name)
 	}
 	if err != nil {
@@ -210,9 +208,7 @@ func (s *store) GetBlob(ctx context.Context, digest string) (*Blob, error) {
 		First(&blob).Error
 
 	if err == gorm.ErrRecordNotFound {
-		span.SetAttributes(attribute.String("error.type", "not_found"))
-		span.RecordError(err)
-		span.SetStatus(codes.Error, "not_found")
+		span.SetAttributes(attribute.Bool("blob.found", false))
 		return nil, fmt.Errorf("blob not found: %s", digest)
 	}
 	if err != nil {

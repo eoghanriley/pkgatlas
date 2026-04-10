@@ -72,9 +72,7 @@ func (s *Store) GetManifest(ctx context.Context, digest string) (*Manifest, erro
 		First(&manifest).Error
 
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		span.SetAttributes(attribute.String("error.type", "not_found"))
-		span.RecordError(err)
-		span.SetStatus(codes.Error, "not_found")
+		span.SetAttributes(attribute.Bool("manifest.found", false))
 		return nil, fmt.Errorf("manifest not found: %s", digest)
 	}
 	if err != nil {
@@ -195,9 +193,7 @@ func (s *Store) GetTag(ctx context.Context, packageID uint, tagName string) (*Ta
 		First(&tag).Error
 
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		span.SetAttributes(attribute.String("error.type", "not_found"))
-		span.RecordError(err)
-		span.SetStatus(codes.Error, "not_found")
+		span.SetAttributes(attribute.Bool("tag.found", false))
 		return nil, fmt.Errorf("tag not found: %s", tagName)
 	}
 	if err != nil {
@@ -266,11 +262,8 @@ func (s *Store) DeleteTag(ctx context.Context, packageID uint, tagName string) e
 		return fmt.Errorf("failed to delete tag: %w", result.Error)
 	}
 	if result.RowsAffected == 0 {
-		err := fmt.Errorf("tag not found: %s", tagName)
-		span.SetAttributes(attribute.String("error.type", "not_found"))
-		span.RecordError(err)
-		span.SetStatus(codes.Error, "not_found")
-		return err
+		span.SetAttributes(attribute.Bool("tag.found", false))
+		return fmt.Errorf("tag not found: %s", tagName)
 	}
 
 	return nil

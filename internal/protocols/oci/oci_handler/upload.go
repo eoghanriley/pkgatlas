@@ -92,9 +92,6 @@ func (h *Handler) uploadChunk(c *gin.Context) {
 
 	chunkData, err := io.ReadAll(c.Request.Body)
 	if err != nil {
-		span.RecordError(err)
-		span.SetStatus(codes.Error, err.Error())
-		span.SetAttributes(attribute.String("error.type", "internal"))
 		h.sendError(c, 400, "BLOB_UPLOAD_INVALID", "failed to read chunk")
 		return
 	}

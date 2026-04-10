@@ -37,9 +37,6 @@ func (h *Handler) upload(c *gin.Context) {
 
 	data, err := io.ReadAll(c.Request.Body)
 	if err != nil {
-		span.RecordError(err)
-		span.SetStatus(codes.Error, err.Error())
-		span.SetAttributes(attribute.String("error.type", "internal"))
 		h.sendError(c, http.StatusBadRequest, "failed to read request body")
 		return
 	}

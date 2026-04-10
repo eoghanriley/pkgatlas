@@ -95,7 +95,9 @@ func parsePath(path string) (name, version, filename string, ok bool) {
 // sendError writes a plain-text error response and records it on the active span.
 func (h *Handler) sendError(c *gin.Context, status int, message string) {
 	span := trace.SpanFromContext(c.Request.Context())
-	span.SetStatus(codes.Error, message)
+	if status >= 500 {
+		span.SetStatus(codes.Error, message)
+	}
 	span.AddEvent("error", trace.WithAttributes(
 		attribute.String("error.message", message),
 		attribute.Int("http.status_code", status),
