@@ -9,12 +9,13 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
+	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
 	"go.opentelemetry.io/otel/exporters/stdout/stdoutmetric"
 	"go.opentelemetry.io/otel/exporters/stdout/stdouttrace"
 	"go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
 	"go.opentelemetry.io/otel/sdk/trace"
-	semconv "go.opentelemetry.io/otel/semconv/v1.39.0"
+	semconv "go.opentelemetry.io/otel/semconv/v1.40.0"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 )
@@ -79,6 +80,8 @@ func Setup(ctx context.Context, cfg Config) (shutdown func(context.Context) erro
 			tracerProvider, err = setupStdoutTracing(ctx, res)
 		case "otlp":
 			tracerProvider, err = setupOtlpTracing(ctx, res, cfg.OtlpEndpoint, cfg.OtlpInsecure)
+		case "otlp-http":
+			tracerProvider, err = setupOtlpHttpTracing(ctx, res, cfg.OtlpEndpoint, cfg.OtlpInsecure)
 		default:
 			return nil, fmt.Errorf("unsupported traces exporter: %s", cfg.TracesExporter)
 		}
@@ -171,7 +174,6 @@ func setupOtlpTracing(ctx context.Context, res *resource.Resource, endpoint stri
 
 	if isInsecure {
 		opts = append(opts,
-			otlptracegrpc.WithInsecure(),
 			otlptracegrpc.WithDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
 		)
 	}
@@ -190,13 +192,36 @@ func setupOtlpTracing(ctx context.Context, res *resource.Resource, endpoint stri
 	return tp, nil
 }
 
+// setupOtlpHttpTracing creates a trace provider with OTLP HTTP exporter (port 4318)
+func setupOtlpHttpTracing(ctx context.Context, res *resource.Resource, endpoint string, isInsecure bool) (*trace.TracerProvider, error) {
+	opts := []otlptracehttp.Option{
+		otlptracehttp.WithEndpoint(endpoint),
+	}
+
+	if isInsecure {
+		opts = append(opts, otlptracehttp.WithInsecure())
+	}
+
+	exporter, err := otlptracehttp.New(ctx, opts...)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create OTLP HTTP trace exporter: %w", err)
+	}
+
+	tp := trace.NewTracerProvider(
+		trace.WithBatcher(exporter),
+		trace.WithResource(res),
+		trace.WithSampler(trace.AlwaysSample()),
+	)
+
+	return tp, nil
+}
+
 func setupOtlpMetrics(ctx context.Context, res *resource.Resource, endpoint string, isInsecure bool) (*metric.MeterProvider, error) {
 	var opts []otlpmetricgrpc.Option
 	opts = append(opts, otlpmetricgrpc.WithEndpoint(endpoint))
 
 	if isInsecure {
 		opts = append(opts,
-			otlpmetricgrpc.WithInsecure(),
 			otlpmetricgrpc.WithDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
 		)
 	}
