@@ -31,4 +31,9 @@ go.work.sum
 # local fs testing
 data/
 
+# ai tooling
 .claude
+CLAUDE.md
+
+# air
+tmp

@@ -47,7 +47,7 @@ func NewHandler(store storage.Backend, meta metadata.Store) (*Handler, error) {
 		metadata: meta,
 		ociStore: ociStore,
 		uploads:  make(map[string]*UploadSession),
-		tracer:   otel.Tracer("pkgatlas/oci"),
+		tracer:   otel.Tracer("oci"),
 	}, nil
 }
 
@@ -81,6 +81,10 @@ func (h *Handler) dispatch(c *gin.Context) {
 	c.Set("imageParam", param)
 
 	method := c.Request.Method
+
+	// Rename the span so Jaeger shows the operation rather than the wildcard route.
+	trace.SpanFromContext(c.Request.Context()).SetName(method + " /v2/" + op)
+
 	switch op {
 	case "manifests":
 		switch method {
@@ -174,7 +178,7 @@ func parsePath(path string) (name, op, param string, ok bool) {
 
 // checkAPI returns 200 to indicate this is an OCI registry
 func (h *Handler) checkAPI(c *gin.Context) {
-	_, span := h.tracer.Start(c.Request.Context(), "checkAPI")
+	_, span := h.tracer.Start(c.Request.Context(), "oci.check_api")
 	defer span.End()
 
 	c.Header("Docker-Distribution-API-Version", "registry/2.0")
@@ -186,7 +190,9 @@ func (h *Handler) checkAPI(c *gin.Context) {
 // sendError writes an OCI-spec error response and records the error on the active span.
 func (h *Handler) sendError(c *gin.Context, status int, code, message string) {
 	span := trace.SpanFromContext(c.Request.Context())
-	span.SetStatus(codes.Error, message)
+	if status >= 500 {
+		span.SetStatus(codes.Error, message)
+	}
 	span.AddEvent("error",
 		trace.WithAttributes(
 			attribute.String("error.code", code),

@@ -34,7 +34,7 @@ func NewHandler(store storage.Backend, meta metadata.Store) (*Handler, error) {
 		storage:       store,
 		metadata:      meta,
 		artifactStore: artifactStore,
-		tracer:        otel.Tracer("pkgatlas/artifact"),
+		tracer:        otel.Tracer("artifact"),
 	}, nil
 }
 
@@ -55,6 +55,7 @@ func (h *Handler) dispatch(c *gin.Context) {
 	if strings.HasSuffix(path, "/versions") {
 		name := strings.TrimSuffix(path, "/versions")
 		c.Set("artifactName", name)
+		trace.SpanFromContext(c.Request.Context()).SetName("GET /artifacts/versions")
 		h.listVersions(c)
 		return
 	}
@@ -67,6 +68,7 @@ func (h *Handler) dispatch(c *gin.Context) {
 	c.Set("artifactName", name)
 	c.Set("artifactVersion", version)
 	c.Set("artifactFilename", filename)
+	trace.SpanFromContext(c.Request.Context()).SetName("GET /artifacts/download")
 	h.download(c)
 }
 
@@ -93,7 +95,9 @@ func parsePath(path string) (name, version, filename string, ok bool) {
 // sendError writes a plain-text error response and records it on the active span.
 func (h *Handler) sendError(c *gin.Context, status int, message string) {
 	span := trace.SpanFromContext(c.Request.Context())
-	span.SetStatus(codes.Error, message)
+	if status >= 500 {
+		span.SetStatus(codes.Error, message)
+	}
 	span.AddEvent("error", trace.WithAttributes(
 		attribute.String("error.message", message),
 		attribute.Int("http.status_code", status),
