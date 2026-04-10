@@ -5,6 +5,10 @@ import (
 	"errors"
 	"fmt"
 
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -42,7 +46,8 @@ type Config struct {
 }
 
 type store struct {
-	db *gorm.DB
+	db     *gorm.DB
+	tracer trace.Tracer
 }
 
 // New creates a new metadata store
@@ -78,10 +83,19 @@ func New(cfg Config) (Store, error) {
 		return nil, fmt.Errorf("failed to migrate database: %w", err)
 	}
 
-	return &store{db: db}, nil
+	return &store{db: db, tracer: otel.Tracer("metadata")}, nil
 }
 
 func (s *store) GetOrCreatePackage(ctx context.Context, pkgType, name string) (*Package, error) {
+	_, span := s.tracer.Start(ctx, "metadata.get_or_create_package")
+	defer span.End()
+	span.SetAttributes(
+		attribute.String("db.system", "postgresql"),
+		attribute.String("db.table", "packages"),
+		attribute.String("package.type", pkgType),
+		attribute.String("package.name", name),
+	)
+
 	var pkg Package
 
 	result := s.db.WithContext(ctx).
@@ -89,10 +103,17 @@ func (s *store) GetOrCreatePackage(ctx context.Context, pkgType, name string) (*
 		First(&pkg)
 
 	if result.Error == nil {
+		span.SetAttributes(
+			attribute.String("db.operation", "select"),
+			attribute.Int64("package.id", int64(pkg.ID)),
+		)
 		return &pkg, nil
 	}
 
 	if !errors.Is(result.Error, gorm.ErrRecordNotFound) {
+		span.SetAttributes(attribute.String("error.type", "internal"))
+		span.RecordError(result.Error)
+		span.SetStatus(codes.Error, result.Error.Error())
 		return nil, result.Error
 	}
 
@@ -103,13 +124,30 @@ func (s *store) GetOrCreatePackage(ctx context.Context, pkgType, name string) (*
 	}
 
 	if err := s.db.WithContext(ctx).Create(&pkg).Error; err != nil {
+		span.SetAttributes(attribute.String("error.type", "internal"))
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return nil, fmt.Errorf("failed to create package: %w", err)
 	}
 
+	span.SetAttributes(
+		attribute.String("db.operation", "insert"),
+		attribute.Int64("package.id", int64(pkg.ID)),
+	)
 	return &pkg, nil
 }
 
 func (s *store) GetPackage(ctx context.Context, pkgType, name string) (*Package, error) {
+	_, span := s.tracer.Start(ctx, "metadata.get_package")
+	defer span.End()
+	span.SetAttributes(
+		attribute.String("db.system", "postgresql"),
+		attribute.String("db.operation", "select"),
+		attribute.String("db.table", "packages"),
+		attribute.String("package.type", pkgType),
+		attribute.String("package.name", name),
+	)
+
 	var pkg Package
 
 	err := s.db.WithContext(ctx).
@@ -117,20 +155,54 @@ func (s *store) GetPackage(ctx context.Context, pkgType, name string) (*Package,
 		First(&pkg).Error
 
 	if err == gorm.ErrRecordNotFound {
+		span.SetAttributes(attribute.String("error.type", "not_found"))
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "not_found")
 		return nil, fmt.Errorf("package not found: %s/%s", pkgType, name)
 	}
 	if err != nil {
+		span.SetAttributes(attribute.String("error.type", "internal"))
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return nil, fmt.Errorf("failed to get package: %w", err)
 	}
 
+	span.SetAttributes(attribute.Int64("package.id", int64(pkg.ID)))
 	return &pkg, nil
 }
 
 func (s *store) SaveBlob(ctx context.Context, blob *Blob) error {
-	return s.db.WithContext(ctx).Save(blob).Error
+	_, span := s.tracer.Start(ctx, "metadata.save_blob")
+	defer span.End()
+	span.SetAttributes(
+		attribute.String("db.system", "postgresql"),
+		attribute.String("db.operation", "upsert"),
+		attribute.String("db.table", "blobs"),
+		attribute.String("blob.digest", blob.Digest),
+		attribute.Int64("blob.size_bytes", blob.Size),
+	)
+
+	if err := s.db.WithContext(ctx).Save(blob).Error; err != nil {
+		span.SetAttributes(attribute.String("error.type", "internal"))
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		return err
+	}
+
+	span.SetAttributes(attribute.Int64("blob.id", int64(blob.ID)))
+	return nil
 }
 
 func (s *store) GetBlob(ctx context.Context, digest string) (*Blob, error) {
+	_, span := s.tracer.Start(ctx, "metadata.get_blob")
+	defer span.End()
+	span.SetAttributes(
+		attribute.String("db.system", "postgresql"),
+		attribute.String("db.operation", "select"),
+		attribute.String("db.table", "blobs"),
+		attribute.String("blob.digest", digest),
+	)
+
 	var blob Blob
 
 	err := s.db.WithContext(ctx).
@@ -138,16 +210,35 @@ func (s *store) GetBlob(ctx context.Context, digest string) (*Blob, error) {
 		First(&blob).Error
 
 	if err == gorm.ErrRecordNotFound {
+		span.SetAttributes(attribute.String("error.type", "not_found"))
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "not_found")
 		return nil, fmt.Errorf("blob not found: %s", digest)
 	}
 	if err != nil {
+		span.SetAttributes(attribute.String("error.type", "internal"))
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return nil, fmt.Errorf("failed to get blob: %w", err)
 	}
 
+	span.SetAttributes(
+		attribute.Int64("blob.id", int64(blob.ID)),
+		attribute.Int64("blob.size_bytes", blob.Size),
+	)
 	return &blob, nil
 }
 
 func (s *store) BlobExists(ctx context.Context, digest string) (bool, error) {
+	_, span := s.tracer.Start(ctx, "metadata.blob_exists")
+	defer span.End()
+	span.SetAttributes(
+		attribute.String("db.system", "postgresql"),
+		attribute.String("db.operation", "select"),
+		attribute.String("db.table", "blobs"),
+		attribute.String("blob.digest", digest),
+	)
+
 	var count int64
 	err := s.db.WithContext(ctx).
 		Model(&Blob{}).
@@ -155,16 +246,38 @@ func (s *store) BlobExists(ctx context.Context, digest string) (bool, error) {
 		Count(&count).Error
 
 	if err != nil {
+		span.SetAttributes(attribute.String("error.type", "internal"))
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
 		return false, err
 	}
+
+	span.SetAttributes(attribute.Bool("blob.exists", count > 0))
 	return count > 0, nil
 }
 
 func (s *store) IncrementDownloads(ctx context.Context, pkgType, name string) error {
-	return s.db.WithContext(ctx).
+	_, span := s.tracer.Start(ctx, "metadata.increment_downloads")
+	defer span.End()
+	span.SetAttributes(
+		attribute.String("db.system", "postgresql"),
+		attribute.String("db.operation", "update"),
+		attribute.String("db.table", "packages"),
+		attribute.String("package.type", pkgType),
+		attribute.String("package.name", name),
+	)
+
+	if err := s.db.WithContext(ctx).
 		Model(&Package{}).
 		Where("type = ? AND name = ?", pkgType, name).
-		Update("downloads", gorm.Expr("downloads + ?", 1)).Error
+		Update("downloads", gorm.Expr("downloads + ?", 1)).Error; err != nil {
+		span.SetAttributes(attribute.String("error.type", "internal"))
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		return err
+	}
+
+	return nil
 }
 
 func (s *store) DB() *gorm.DB {
