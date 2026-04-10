@@ -10,6 +10,7 @@ import (
 	"github.com/eoghanriley/pkgatlas/internal/protocols/oci"
 	"github.com/gin-gonic/gin"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -18,20 +19,24 @@ func (h *Handler) getManifest(c *gin.Context) {
 	name := c.GetString("imageName")
 	reference := c.GetString("imageParam") // tag or digest
 
-	ctx, span := h.tracer.Start(c.Request.Context(), "getManifest",
-		trace.WithAttributes(
-			attribute.String("image.name", name),
-			attribute.String("image.reference", reference),
-		),
-	)
+	ctx, span := h.tracer.Start(c.Request.Context(), "oci.get_manifest")
 	defer span.End()
+	span.SetAttributes(
+		attribute.String("package.type", "oci"),
+		attribute.String("package.name", name),
+		attribute.String("manifest.reference", reference),
+	)
 
 	// Get or create package
 	pkg, err := h.metadata.GetOrCreatePackage(ctx, "oci", name)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		span.SetAttributes(attribute.String("error.type", "internal"))
 		h.sendError(c, 500, "INTERNAL_ERROR", err.Error())
 		return
 	}
+	span.SetAttributes(attribute.Int64("package.id", int64(pkg.ID)))
 
 	// Resolve reference to digest
 	var manifestDigest string
@@ -41,22 +46,19 @@ func (h *Handler) getManifest(c *gin.Context) {
 		// It's a tag - look it up
 		tag, err := h.ociStore.GetTag(ctx, pkg.ID, reference)
 		if err != nil {
-			span.AddEvent("tag not found", trace.WithAttributes(attribute.String("tag", reference)))
+			span.AddEvent("tag_not_found", trace.WithAttributes(attribute.String("tag.name", reference)))
 			h.sendError(c, 404, "MANIFEST_UNKNOWN", fmt.Sprintf("tag not found: %s", reference))
 			return
 		}
 		manifestDigest = tag.ManifestDigest
-		span.AddEvent("tag resolved", trace.WithAttributes(
-			attribute.String("tag", reference),
-			attribute.String("digest", manifestDigest),
-		))
+		span.SetAttributes(attribute.String("manifest.digest", manifestDigest))
 	}
 
 	// Get manifest from storage
 	storageKey := fmt.Sprintf("oci/%s/manifests/%s", name, manifestDigest)
 	manifestData, err := h.storage.Get(ctx, storageKey)
 	if err != nil {
-		span.AddEvent("manifest not found in storage", trace.WithAttributes(attribute.String("digest", manifestDigest)))
+		span.AddEvent("manifest_not_found", trace.WithAttributes(attribute.String("manifest.digest", manifestDigest)))
 		h.sendError(c, 404, "MANIFEST_UNKNOWN", "manifest not found")
 		return
 	}
@@ -65,6 +67,9 @@ func (h *Handler) getManifest(c *gin.Context) {
 	var manifestObj map[string]interface{}
 	err = json.Unmarshal(manifestData, &manifestObj)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "invalid_manifest")
+		span.SetAttributes(attribute.String("error.type", "validation"))
 		h.sendError(c, 404, "MANIFEST_UNKNOWN", "failed to parse manifest")
 		return
 	}
@@ -73,10 +78,11 @@ func (h *Handler) getManifest(c *gin.Context) {
 		mediaType = mt
 	}
 
-	span.AddEvent("manifest retrieved", trace.WithAttributes(
-		attribute.String("digest", manifestDigest),
-		attribute.Int("size", len(manifestData)),
-	))
+	span.SetAttributes(
+		attribute.String("manifest.digest", manifestDigest),
+		attribute.Int("manifest.size_bytes", len(manifestData)),
+		attribute.String("manifest.media_type", mediaType),
+	)
 
 	// Return manifest
 	c.Header("Content-Type", mediaType)
@@ -90,20 +96,21 @@ func (h *Handler) headManifest(c *gin.Context) {
 	name := c.GetString("imageName")
 	reference := c.GetString("imageParam")
 
-	ctx, span := h.tracer.Start(c.Request.Context(), "headManifest",
-		trace.WithAttributes(
-			attribute.String("image.name", name),
-			attribute.String("image.reference", reference),
-		),
-	)
+	ctx, span := h.tracer.Start(c.Request.Context(), "oci.head_manifest")
 	defer span.End()
+	span.SetAttributes(
+		attribute.String("package.type", "oci"),
+		attribute.String("package.name", name),
+		attribute.String("manifest.reference", reference),
+	)
 
 	pkg, err := h.metadata.GetPackage(ctx, "oci", name)
 	if err != nil {
-		span.AddEvent("package not found", trace.WithAttributes(attribute.String("image.name", name)))
+		span.AddEvent("package_not_found", trace.WithAttributes(attribute.String("package.name", name)))
 		c.Status(404)
 		return
 	}
+	span.SetAttributes(attribute.Int64("package.id", int64(pkg.ID)))
 
 	var manifestDigest string
 	if isDigest(reference) {
@@ -111,7 +118,7 @@ func (h *Handler) headManifest(c *gin.Context) {
 	} else {
 		tag, err := h.ociStore.GetTag(ctx, pkg.ID, reference)
 		if err != nil {
-			span.AddEvent("tag not found", trace.WithAttributes(attribute.String("tag", reference)))
+			span.AddEvent("tag_not_found", trace.WithAttributes(attribute.String("tag.name", reference)))
 			c.Status(404)
 			return
 		}
@@ -121,7 +128,7 @@ func (h *Handler) headManifest(c *gin.Context) {
 	storageKey := fmt.Sprintf("oci/%s/manifests/%s", name, manifestDigest)
 	exists, _ := h.storage.Exists(ctx, storageKey)
 	if !exists {
-		span.AddEvent("manifest not found in storage", trace.WithAttributes(attribute.String("digest", manifestDigest)))
+		span.AddEvent("manifest_not_found", trace.WithAttributes(attribute.String("manifest.digest", manifestDigest)))
 		c.Status(404)
 		return
 	}
@@ -136,6 +143,11 @@ func (h *Handler) headManifest(c *gin.Context) {
 		}
 	}
 
+	span.SetAttributes(
+		attribute.String("manifest.digest", manifestDigest),
+		attribute.Int("manifest.size_bytes", len(data)),
+	)
+
 	c.Header("Content-Type", mediaType)
 	c.Header("Docker-Content-Digest", manifestDigest)
 	c.Header("Content-Length", strconv.Itoa(len(data)))
@@ -147,17 +159,20 @@ func (h *Handler) putManifest(c *gin.Context) {
 	name := c.GetString("imageName")
 	reference := c.GetString("imageParam")
 
-	ctx, span := h.tracer.Start(c.Request.Context(), "putManifest",
-		trace.WithAttributes(
-			attribute.String("image.name", name),
-			attribute.String("image.reference", reference),
-		),
-	)
+	ctx, span := h.tracer.Start(c.Request.Context(), "oci.put_manifest")
 	defer span.End()
+	span.SetAttributes(
+		attribute.String("package.type", "oci"),
+		attribute.String("package.name", name),
+		attribute.String("manifest.reference", reference),
+	)
 
 	// Read manifest
 	manifestData, err := io.ReadAll(c.Request.Body)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "invalid_request")
+		span.SetAttributes(attribute.String("error.type", "validation"))
 		h.sendError(c, 400, "MANIFEST_INVALID", "failed to read manifest")
 		return
 	}
@@ -178,22 +193,31 @@ func (h *Handler) putManifest(c *gin.Context) {
 	}
 
 	if err := json.Unmarshal(manifestData, &manifestObj); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "invalid_request")
+		span.SetAttributes(attribute.String("error.type", "validation"))
 		h.sendError(c, 400, "MANIFEST_INVALID", "invalid JSON")
 		return
 	}
 
+	span.SetAttributes(attribute.Int("manifest.layers_count", len(manifestObj.Layers)))
+
 	// Get or create package
 	pkg, err := h.metadata.GetOrCreatePackage(ctx, "oci", name)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		span.SetAttributes(attribute.String("error.type", "internal"))
 		h.sendError(c, 500, "INTERNAL_ERROR", err.Error())
 		return
 	}
+	span.SetAttributes(attribute.Int64("package.id", int64(pkg.ID)))
 
 	// Verify all blobs exist
 	for _, layer := range manifestObj.Layers {
 		exists, _ := h.metadata.BlobExists(ctx, layer.Digest)
 		if !exists {
-			span.AddEvent("layer blob not found", trace.WithAttributes(attribute.String("digest", layer.Digest)))
+			span.AddEvent("layer_blob_not_found", trace.WithAttributes(attribute.String("blob.digest", layer.Digest)))
 			h.sendError(c, 404, "BLOB_UNKNOWN", fmt.Sprintf("layer not found: %s", layer.Digest))
 			return
 		}
@@ -205,6 +229,9 @@ func (h *Handler) putManifest(c *gin.Context) {
 	// Store manifest file
 	storageKey := fmt.Sprintf("oci/%s/manifests/%s", name, manifestDigest)
 	if err := h.storage.Put(ctx, storageKey, manifestData); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		span.SetAttributes(attribute.String("error.type", "internal"))
 		h.sendError(c, 500, "INTERNAL_ERROR", "failed to store manifest")
 		return
 	}
@@ -229,6 +256,9 @@ func (h *Handler) putManifest(c *gin.Context) {
 	}
 
 	if err := h.ociStore.SaveManifest(ctx, manifest); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		span.SetAttributes(attribute.String("error.type", "internal"))
 		h.sendError(c, 500, "INTERNAL_ERROR", "failed to save manifest metadata")
 		return
 	}
@@ -240,19 +270,19 @@ func (h *Handler) putManifest(c *gin.Context) {
 			Tag:            reference,
 			ManifestDigest: manifestDigest,
 		}
-		err := h.ociStore.SaveTag(ctx, tag)
-		if err != nil {
+		if err := h.ociStore.SaveTag(ctx, tag); err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+			span.SetAttributes(attribute.String("error.type", "internal"))
 			h.sendError(c, 500, "INTERNAL_ERROR", "failed to save tag")
 			return
 		}
-		span.AddEvent("tag saved", trace.WithAttributes(attribute.String("tag", reference)))
 	}
 
-	span.AddEvent("manifest saved", trace.WithAttributes(
-		attribute.String("digest", manifestDigest),
-		attribute.Int("size", len(manifestData)),
-		attribute.Int("layers", len(manifestObj.Layers)),
-	))
+	span.SetAttributes(
+		attribute.String("manifest.digest", manifestDigest),
+		attribute.Int("manifest.size_bytes", len(manifestData)),
+	)
 
 	c.Header("Docker-Content-Digest", manifestDigest)
 	c.Header("Location", fmt.Sprintf("/v2/%s/manifests/%s", name, manifestDigest))
@@ -264,13 +294,13 @@ func (h *Handler) deleteManifest(c *gin.Context) {
 	name := c.GetString("imageName")
 	reference := c.GetString("imageParam")
 
-	ctx, span := h.tracer.Start(c.Request.Context(), "deleteManifest",
-		trace.WithAttributes(
-			attribute.String("image.name", name),
-			attribute.String("image.reference", reference),
-		),
-	)
+	ctx, span := h.tracer.Start(c.Request.Context(), "oci.delete_manifest")
 	defer span.End()
+	span.SetAttributes(
+		attribute.String("package.type", "oci"),
+		attribute.String("package.name", name),
+		attribute.String("manifest.reference", reference),
+	)
 
 	if !isDigest(reference) {
 		h.sendError(c, 400, "UNSUPPORTED", "can only delete by digest")
@@ -279,11 +309,11 @@ func (h *Handler) deleteManifest(c *gin.Context) {
 
 	storageKey := fmt.Sprintf("oci/%s/manifests/%s", name, reference)
 	if err := h.storage.Delete(ctx, storageKey); err != nil {
-		span.AddEvent("manifest not found in storage", trace.WithAttributes(attribute.String("digest", reference)))
+		span.AddEvent("manifest_not_found", trace.WithAttributes(attribute.String("manifest.digest", reference)))
 		h.sendError(c, 404, "MANIFEST_UNKNOWN", "manifest not found")
 		return
 	}
 
-	span.AddEvent("manifest deleted", trace.WithAttributes(attribute.String("digest", reference)))
+	span.SetAttributes(attribute.String("manifest.digest", reference))
 	c.Status(202)
 }

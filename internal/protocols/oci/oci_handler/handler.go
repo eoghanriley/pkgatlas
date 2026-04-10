@@ -47,7 +47,7 @@ func NewHandler(store storage.Backend, meta metadata.Store) (*Handler, error) {
 		metadata: meta,
 		ociStore: ociStore,
 		uploads:  make(map[string]*UploadSession),
-		tracer:   otel.Tracer("pkgatlas/oci"),
+		tracer:   otel.Tracer("oci"),
 	}, nil
 }
 
@@ -178,7 +178,7 @@ func parsePath(path string) (name, op, param string, ok bool) {
 
 // checkAPI returns 200 to indicate this is an OCI registry
 func (h *Handler) checkAPI(c *gin.Context) {
-	_, span := h.tracer.Start(c.Request.Context(), "checkAPI")
+	_, span := h.tracer.Start(c.Request.Context(), "oci.check_api")
 	defer span.End()
 
 	c.Header("Docker-Distribution-API-Version", "registry/2.0")

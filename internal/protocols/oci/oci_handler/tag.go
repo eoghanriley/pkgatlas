@@ -10,17 +10,20 @@ import (
 func (h *Handler) listTags(c *gin.Context) {
 	name := c.GetString("imageName")
 
-	ctx, span := h.tracer.Start(c.Request.Context(), "listTags",
-		trace.WithAttributes(attribute.String("image.name", name)),
-	)
+	ctx, span := h.tracer.Start(c.Request.Context(), "oci.list_tags")
 	defer span.End()
+	span.SetAttributes(
+		attribute.String("package.type", "oci"),
+		attribute.String("package.name", name),
+	)
 
 	pkg, err := h.metadata.GetPackage(ctx, "oci", name)
 	if err != nil {
-		span.AddEvent("image not found", trace.WithAttributes(attribute.String("image.name", name)))
+		span.AddEvent("package_not_found", trace.WithAttributes(attribute.String("package.name", name)))
 		h.sendError(c, 404, "NAME_UNKNOWN", "image not found")
 		return
 	}
+	span.SetAttributes(attribute.Int64("package.id", int64(pkg.ID)))
 
 	tags, err := h.ociStore.ListTags(ctx, pkg.ID)
 	if err != nil {
@@ -33,10 +36,7 @@ func (h *Handler) listTags(c *gin.Context) {
 		tagNames[i] = tag.Tag
 	}
 
-	span.AddEvent("tags listed", trace.WithAttributes(
-		attribute.String("image.name", name),
-		attribute.Int("tag.count", len(tagNames)),
-	))
+	span.SetAttributes(attribute.Int("tags.count", len(tagNames)))
 
 	c.JSON(200, gin.H{
 		"name": name,

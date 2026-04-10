@@ -5,6 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -13,13 +14,13 @@ func (h *Handler) getBlob(c *gin.Context) {
 	name := c.GetString("imageName")
 	digest := c.GetString("imageParam")
 
-	ctx, span := h.tracer.Start(c.Request.Context(), "getBlob",
-		trace.WithAttributes(
-			attribute.String("image.name", name),
-			attribute.String("blob.digest", digest),
-		),
-	)
+	ctx, span := h.tracer.Start(c.Request.Context(), "oci.get_blob")
 	defer span.End()
+	span.SetAttributes(
+		attribute.String("package.type", "oci"),
+		attribute.String("package.name", name),
+		attribute.String("blob.digest", digest),
+	)
 
 	if !isDigest(digest) {
 		h.sendError(c, 400, "DIGEST_INVALID", "invalid digest format")
@@ -29,7 +30,7 @@ func (h *Handler) getBlob(c *gin.Context) {
 	// Get blob metadata
 	blob, err := h.metadata.GetBlob(ctx, digest)
 	if err != nil {
-		span.AddEvent("blob not found in metadata", trace.WithAttributes(attribute.String("digest", digest)))
+		span.AddEvent("blob_not_found", trace.WithAttributes(attribute.String("blob.digest", digest)))
 		h.sendError(c, 404, "BLOB_UNKNOWN", "blob not found")
 		return
 	}
@@ -37,22 +38,24 @@ func (h *Handler) getBlob(c *gin.Context) {
 	// Get blob data
 	blobData, err := h.storage.Get(ctx, blob.StorageKey)
 	if err != nil {
-		span.AddEvent("blob not found in storage", trace.WithAttributes(attribute.String("storage_key", blob.StorageKey)))
+		span.AddEvent("blob_not_found_in_storage", trace.WithAttributes(attribute.String("storage.key", blob.StorageKey)))
 		h.sendError(c, 404, "BLOB_UNKNOWN", "blob not found")
 		return
 	}
 
 	// Increment downloads
-	err = h.metadata.IncrementDownloads(ctx, "oci", name)
-	if err != nil {
+	if err = h.metadata.IncrementDownloads(ctx, "oci", name); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		span.SetAttributes(attribute.String("error.type", "internal"))
 		h.sendError(c, 500, "INTERNAL_ERROR", "failed to update downloads")
 		return
 	}
 
-	span.AddEvent("blob retrieved", trace.WithAttributes(
-		attribute.String("digest", digest),
-		attribute.Int64("size", blob.Size),
-	))
+	span.SetAttributes(
+		attribute.Int64("blob.size_bytes", blob.Size),
+		attribute.Int64("blob.id", int64(blob.ID)),
+	)
 
 	c.Header("Docker-Content-Digest", digest)
 	c.Header("Content-Length", strconv.Itoa(len(blobData)))
@@ -64,17 +67,24 @@ func (h *Handler) getBlob(c *gin.Context) {
 func (h *Handler) headBlob(c *gin.Context) {
 	digest := c.GetString("imageParam")
 
-	ctx, span := h.tracer.Start(c.Request.Context(), "headBlob",
-		trace.WithAttributes(attribute.String("blob.digest", digest)),
-	)
+	ctx, span := h.tracer.Start(c.Request.Context(), "oci.head_blob")
 	defer span.End()
+	span.SetAttributes(
+		attribute.String("package.type", "oci"),
+		attribute.String("blob.digest", digest),
+	)
 
 	blob, err := h.metadata.GetBlob(ctx, digest)
 	if err != nil {
-		span.AddEvent("blob not found", trace.WithAttributes(attribute.String("digest", digest)))
+		span.AddEvent("blob_not_found", trace.WithAttributes(attribute.String("blob.digest", digest)))
 		c.Status(404)
 		return
 	}
+
+	span.SetAttributes(
+		attribute.Int64("blob.size_bytes", blob.Size),
+		attribute.Int64("blob.id", int64(blob.ID)),
+	)
 
 	c.Header("Docker-Content-Digest", digest)
 	c.Header("Content-Length", strconv.FormatInt(blob.Size, 10))
@@ -85,24 +95,26 @@ func (h *Handler) headBlob(c *gin.Context) {
 func (h *Handler) deleteBlob(c *gin.Context) {
 	digest := c.GetString("imageParam")
 
-	ctx, span := h.tracer.Start(c.Request.Context(), "deleteBlob",
-		trace.WithAttributes(attribute.String("blob.digest", digest)),
-	)
+	ctx, span := h.tracer.Start(c.Request.Context(), "oci.delete_blob")
 	defer span.End()
+	span.SetAttributes(
+		attribute.String("package.type", "oci"),
+		attribute.String("blob.digest", digest),
+	)
 
 	blob, err := h.metadata.GetBlob(ctx, digest)
 	if err != nil {
-		span.AddEvent("blob not found in metadata", trace.WithAttributes(attribute.String("digest", digest)))
+		span.AddEvent("blob_not_found", trace.WithAttributes(attribute.String("blob.digest", digest)))
 		h.sendError(c, 404, "BLOB_UNKNOWN", "blob not found")
 		return
 	}
 
 	if err := h.storage.Delete(ctx, blob.StorageKey); err != nil {
-		span.AddEvent("blob not found in storage", trace.WithAttributes(attribute.String("storage_key", blob.StorageKey)))
+		span.AddEvent("blob_not_found_in_storage", trace.WithAttributes(attribute.String("storage.key", blob.StorageKey)))
 		h.sendError(c, 404, "BLOB_UNKNOWN", "blob not found")
 		return
 	}
 
-	span.AddEvent("blob deleted", trace.WithAttributes(attribute.String("digest", digest)))
+	span.SetAttributes(attribute.Int64("blob.id", int64(blob.ID)))
 	c.Status(202)
 }
