@@ -34,7 +34,7 @@ func NewHandler(store storage.Backend, meta metadata.Store) (*Handler, error) {
 		storage:       store,
 		metadata:      meta,
 		artifactStore: artifactStore,
-		tracer:        otel.Tracer("pkgatlas/artifact"),
+		tracer:        otel.Tracer("artifact"),
 	}, nil
 }
 

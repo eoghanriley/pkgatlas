@@ -11,6 +11,7 @@ import (
 	"github.com/eoghanriley/pkgatlas/internal/protocols/artifact"
 	"github.com/gin-gonic/gin"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -25,17 +26,20 @@ func (h *Handler) upload(c *gin.Context) {
 		return
 	}
 
-	ctx, span := h.tracer.Start(c.Request.Context(), "uploadArtifact",
-		trace.WithAttributes(
-			attribute.String("artifact.name", name),
-			attribute.String("artifact.version", version),
-			attribute.String("artifact.filename", filename),
-		),
-	)
+	ctx, span := h.tracer.Start(c.Request.Context(), "artifact.upload")
 	defer span.End()
+	span.SetAttributes(
+		attribute.String("package.type", "artifact"),
+		attribute.String("package.name", name),
+		attribute.String("artifact.version", version),
+		attribute.String("artifact.filename", filename),
+	)
 
 	data, err := io.ReadAll(c.Request.Body)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		span.SetAttributes(attribute.String("error.type", "internal"))
 		h.sendError(c, http.StatusBadRequest, "failed to read request body")
 		return
 	}
@@ -48,12 +52,19 @@ func (h *Handler) upload(c *gin.Context) {
 
 	pkg, err := h.metadata.GetOrCreatePackage(ctx, "artifact", name)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		span.SetAttributes(attribute.String("error.type", "internal"))
 		h.sendError(c, http.StatusInternalServerError, "failed to get or create package")
 		return
 	}
+	span.SetAttributes(attribute.Int64("package.id", int64(pkg.ID)))
 
 	storageKey := fmt.Sprintf("artifact/%s/%s/%s", name, version, filename)
 	if err := h.storage.Put(ctx, storageKey, data); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		span.SetAttributes(attribute.String("error.type", "internal"))
 		h.sendError(c, http.StatusInternalServerError, "failed to store artifact")
 		return
 	}
@@ -66,6 +77,9 @@ func (h *Handler) upload(c *gin.Context) {
 		MediaType:  mediaType,
 	}
 	if err := h.metadata.SaveBlob(ctx, blob); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		span.SetAttributes(attribute.String("error.type", "internal"))
 		h.sendError(c, http.StatusInternalServerError, "failed to save blob metadata")
 		return
 	}
@@ -77,14 +91,17 @@ func (h *Handler) upload(c *gin.Context) {
 		BlobID:    blob.ID,
 	}
 	if err := h.artifactStore.SaveVersion(ctx, v); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		span.SetAttributes(attribute.String("error.type", "internal"))
 		h.sendError(c, http.StatusInternalServerError, "failed to save version metadata")
 		return
 	}
 
-	span.AddEvent("artifact uploaded", trace.WithAttributes(
-		attribute.String("artifact.digest", digest),
-		attribute.Int("artifact.size", len(data)),
-	))
+	span.SetAttributes(
+		attribute.String("blob.digest", digest),
+		attribute.Int64("blob.size_bytes", blob.Size),
+	)
 
 	c.Header("X-Artifact-Digest", digest)
 	c.Header("Location", fmt.Sprintf("/artifacts/%s/%s/%s", name, version, filename))
@@ -98,45 +115,49 @@ func (h *Handler) download(c *gin.Context) {
 	version := c.GetString("artifactVersion")
 	filename := c.GetString("artifactFilename")
 
-	ctx, span := h.tracer.Start(c.Request.Context(), "downloadArtifact",
-		trace.WithAttributes(
-			attribute.String("artifact.name", name),
-			attribute.String("artifact.version", version),
-			attribute.String("artifact.filename", filename),
-		),
-	)
+	ctx, span := h.tracer.Start(c.Request.Context(), "artifact.download")
 	defer span.End()
+	span.SetAttributes(
+		attribute.String("package.type", "artifact"),
+		attribute.String("package.name", name),
+		attribute.String("artifact.version", version),
+		attribute.String("artifact.filename", filename),
+	)
 
 	pkg, err := h.metadata.GetPackage(ctx, "artifact", name)
 	if err != nil {
-		span.AddEvent("package not found")
+		span.AddEvent("package_not_found", trace.WithAttributes(attribute.String("package.name", name)))
 		h.sendError(c, http.StatusNotFound, fmt.Sprintf("artifact not found: %s", name))
 		return
 	}
+	span.SetAttributes(attribute.Int64("package.id", int64(pkg.ID)))
 
 	v, err := h.artifactStore.GetVersion(ctx, pkg.ID, version)
 	if err != nil {
-		span.AddEvent("version not found", trace.WithAttributes(attribute.String("version", version)))
+		span.AddEvent("version_not_found", trace.WithAttributes(attribute.String("artifact.version", version)))
 		h.sendError(c, http.StatusNotFound, fmt.Sprintf("version not found: %s", version))
 		return
 	}
 
 	data, err := h.storage.Get(ctx, v.Blob.StorageKey)
 	if err != nil {
-		span.AddEvent("artifact not found in storage")
+		span.AddEvent("artifact_not_found_in_storage", trace.WithAttributes(attribute.String("storage.key", v.Blob.StorageKey)))
 		h.sendError(c, http.StatusNotFound, "artifact file not found")
 		return
 	}
 
 	if err := h.metadata.IncrementDownloads(ctx, "artifact", name); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		span.SetAttributes(attribute.String("error.type", "internal"))
 		h.sendError(c, http.StatusInternalServerError, "failed to update downloads")
 		return
 	}
 
-	span.AddEvent("artifact downloaded", trace.WithAttributes(
-		attribute.String("artifact.digest", v.Blob.Digest),
-		attribute.Int64("artifact.size", v.Blob.Size),
-	))
+	span.SetAttributes(
+		attribute.String("blob.digest", v.Blob.Digest),
+		attribute.Int64("blob.size_bytes", v.Blob.Size),
+	)
 
 	c.Header("X-Artifact-Digest", v.Blob.Digest)
 	c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, v.Filename))
@@ -154,25 +175,31 @@ func (h *Handler) head(c *gin.Context) {
 		return
 	}
 
-	ctx, span := h.tracer.Start(c.Request.Context(), "headArtifact",
-		trace.WithAttributes(
-			attribute.String("artifact.name", name),
-			attribute.String("artifact.version", version),
-		),
-	)
+	ctx, span := h.tracer.Start(c.Request.Context(), "artifact.head")
 	defer span.End()
+	span.SetAttributes(
+		attribute.String("package.type", "artifact"),
+		attribute.String("package.name", name),
+		attribute.String("artifact.version", version),
+	)
 
 	pkg, err := h.metadata.GetPackage(ctx, "artifact", name)
 	if err != nil {
 		c.Status(http.StatusNotFound)
 		return
 	}
+	span.SetAttributes(attribute.Int64("package.id", int64(pkg.ID)))
 
 	v, err := h.artifactStore.GetVersion(ctx, pkg.ID, version)
 	if err != nil {
 		c.Status(http.StatusNotFound)
 		return
 	}
+
+	span.SetAttributes(
+		attribute.String("blob.digest", v.Blob.Digest),
+		attribute.Int64("blob.size_bytes", v.Blob.Size),
+	)
 
 	c.Header("X-Artifact-Digest", v.Blob.Digest)
 	c.Header("Content-Length", fmt.Sprintf("%d", v.Blob.Size))
@@ -190,37 +217,46 @@ func (h *Handler) delete(c *gin.Context) {
 		return
 	}
 
-	ctx, span := h.tracer.Start(c.Request.Context(), "deleteArtifact",
-		trace.WithAttributes(
-			attribute.String("artifact.name", name),
-			attribute.String("artifact.version", version),
-		),
-	)
+	ctx, span := h.tracer.Start(c.Request.Context(), "artifact.delete")
 	defer span.End()
+	span.SetAttributes(
+		attribute.String("package.type", "artifact"),
+		attribute.String("package.name", name),
+		attribute.String("artifact.version", version),
+	)
 
 	pkg, err := h.metadata.GetPackage(ctx, "artifact", name)
 	if err != nil {
+		span.AddEvent("package_not_found", trace.WithAttributes(attribute.String("package.name", name)))
 		h.sendError(c, http.StatusNotFound, fmt.Sprintf("artifact not found: %s", name))
 		return
 	}
+	span.SetAttributes(attribute.Int64("package.id", int64(pkg.ID)))
 
 	v, err := h.artifactStore.GetVersion(ctx, pkg.ID, version)
 	if err != nil {
+		span.AddEvent("version_not_found", trace.WithAttributes(attribute.String("artifact.version", version)))
 		h.sendError(c, http.StatusNotFound, fmt.Sprintf("version not found: %s", version))
 		return
 	}
 
 	if err := h.storage.Delete(ctx, v.Blob.StorageKey); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		span.SetAttributes(attribute.String("error.type", "internal"))
 		h.sendError(c, http.StatusInternalServerError, "failed to delete artifact file")
 		return
 	}
 
 	if err := h.artifactStore.DeleteVersion(ctx, pkg.ID, version); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		span.SetAttributes(attribute.String("error.type", "internal"))
 		h.sendError(c, http.StatusInternalServerError, "failed to delete version metadata")
 		return
 	}
 
-	span.AddEvent("artifact deleted", trace.WithAttributes(attribute.String("artifact.version", version)))
+	span.SetAttributes(attribute.Int64("blob.id", int64(v.BlobID)))
 	c.Status(http.StatusNoContent)
 }
 
@@ -229,19 +265,26 @@ func (h *Handler) delete(c *gin.Context) {
 func (h *Handler) listVersions(c *gin.Context) {
 	name := c.GetString("artifactName")
 
-	ctx, span := h.tracer.Start(c.Request.Context(), "listArtifactVersions",
-		trace.WithAttributes(attribute.String("artifact.name", name)),
-	)
+	ctx, span := h.tracer.Start(c.Request.Context(), "artifact.list_versions")
 	defer span.End()
+	span.SetAttributes(
+		attribute.String("package.type", "artifact"),
+		attribute.String("package.name", name),
+	)
 
 	pkg, err := h.metadata.GetPackage(ctx, "artifact", name)
 	if err != nil {
+		span.AddEvent("package_not_found", trace.WithAttributes(attribute.String("package.name", name)))
 		h.sendError(c, http.StatusNotFound, fmt.Sprintf("artifact not found: %s", name))
 		return
 	}
+	span.SetAttributes(attribute.Int64("package.id", int64(pkg.ID)))
 
 	versions, err := h.artifactStore.ListVersions(ctx, pkg.ID)
 	if err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		span.SetAttributes(attribute.String("error.type", "internal"))
 		h.sendError(c, http.StatusInternalServerError, "failed to list versions")
 		return
 	}
@@ -263,7 +306,7 @@ func (h *Handler) listVersions(c *gin.Context) {
 		})
 	}
 
-	span.AddEvent("versions listed", trace.WithAttributes(attribute.Int("version.count", len(result))))
+	span.SetAttributes(attribute.Int("versions.count", len(result)))
 
 	c.JSON(http.StatusOK, gin.H{
 		"name":     name,
