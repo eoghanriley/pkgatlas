@@ -26,7 +26,7 @@ A self-hosted universal package registry. Push and pull container images, artifa
 |--------------|-------------|
 | OCI / Docker | ✅ Stable   |
 | Artifact     | ✅ Stable   |
-| NPM          | 🚧 Planned  |
+| NPM          | ✅ Stable  |
 | Go modules   | 🚧 Planned  |
 | PyPI         | 🚧 Planned  |
 | Cargo        | 🚧 Planned  |
