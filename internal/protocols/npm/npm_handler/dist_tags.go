@@ -19,7 +19,7 @@ func (h *Handler) listDistTags(c *gin.Context) {
 	npmName := c.GetString("npmPackageName")
 	fullPkgName := pkgName(org, npmName)
 
-	ctx, span := h.tracer.Start(c.Request.Context(), "npm.list_dist_tags_handler")
+	ctx, span := h.tracer.Start(c.Request.Context(), "npm.list_dist_tags")
 	defer span.End()
 	span.SetAttributes(
 		attribute.String("package.type", "npm"),
@@ -60,7 +60,7 @@ func (h *Handler) getDistTag(c *gin.Context) {
 	tag := c.GetString("npmTag")
 	fullPkgName := pkgName(org, npmName)
 
-	ctx, span := h.tracer.Start(c.Request.Context(), "npm.get_dist_tag_handler")
+	ctx, span := h.tracer.Start(c.Request.Context(), "npm.get_dist_tag")
 	defer span.End()
 	span.SetAttributes(
 		attribute.String("package.type", "npm"),
@@ -149,7 +149,7 @@ func (h *Handler) deleteDistTag(c *gin.Context) {
 	tag := c.GetString("npmTag")
 	fullPkgName := pkgName(org, npmName)
 
-	ctx, span := h.tracer.Start(c.Request.Context(), "npm.delete_dist_tag_handler")
+	ctx, span := h.tracer.Start(c.Request.Context(), "npm.delete_dist_tag")
 	defer span.End()
 	span.SetAttributes(
 		attribute.String("package.type", "npm"),
