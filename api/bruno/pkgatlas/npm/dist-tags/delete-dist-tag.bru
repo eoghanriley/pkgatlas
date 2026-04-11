@@ -1,0 +1,15 @@
+meta {
+  name: delete dist-tag
+  type: http
+  seq: 4
+}
+
+delete {
+  url: {{host}}/npm/{{npm_org}}/-/package/{{npm_package}}/dist-tags/{{npm_tag}}
+  body: none
+  auth: inherit
+}
+
+settings {
+  encodeUrl: false
+}

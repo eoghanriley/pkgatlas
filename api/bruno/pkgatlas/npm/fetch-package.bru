@@ -1,0 +1,15 @@
+meta {
+  name: fetch package
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{host}}/npm/{{npm_org}}/{{npm_package}}
+  body: none
+  auth: inherit
+}
+
+settings {
+  encodeUrl: false
+}

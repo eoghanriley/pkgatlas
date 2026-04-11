@@ -1,0 +1,15 @@
+meta {
+  name: fetch version
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{host}}/npm/{{npm_org}}/{{npm_package}}/{{npm_version}}
+  body: none
+  auth: inherit
+}
+
+settings {
+  encodeUrl: false
+}

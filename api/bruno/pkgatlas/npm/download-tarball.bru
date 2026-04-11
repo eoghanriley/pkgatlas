@@ -1,0 +1,15 @@
+meta {
+  name: download tarball
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{host}}/npm/{{npm_org}}/{{npm_package}}/-/{{npm_filename}}
+  body: none
+  auth: inherit
+}
+
+settings {
+  encodeUrl: false
+}

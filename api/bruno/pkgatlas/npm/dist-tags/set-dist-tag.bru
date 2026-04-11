@@ -1,0 +1,23 @@
+meta {
+  name: set dist-tag
+  type: http
+  seq: 3
+}
+
+put {
+  url: {{host}}/npm/{{npm_org}}/-/package/{{npm_package}}/dist-tags/{{npm_tag}}
+  body: text
+  auth: inherit
+}
+
+body:text {
+  "{{npm_version}}"
+}
+
+headers {
+  Content-Type: application/json
+}
+
+settings {
+  encodeUrl: false
+}
