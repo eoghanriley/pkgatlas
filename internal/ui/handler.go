@@ -10,6 +10,7 @@ import (
 
 	"github.com/eoghanriley/pkgatlas/internal/metadata"
 	"github.com/eoghanriley/pkgatlas/internal/protocols/artifact"
+	"github.com/eoghanriley/pkgatlas/internal/protocols/npm"
 	oci "github.com/eoghanriley/pkgatlas/internal/protocols/oci"
 	"github.com/gin-gonic/gin"
 )
@@ -22,6 +23,7 @@ type Handler struct {
 	meta          metadata.Store
 	ociStore      *oci.Store
 	artifactStore *artifact.Store
+	npmStore      *npm.Store
 	tmpl          *template.Template
 }
 
@@ -35,6 +37,11 @@ func NewHandler(meta metadata.Store) (*Handler, error) {
 	artifactStore, err := artifact.NewStore(meta.DB())
 	if err != nil {
 		return nil, fmt.Errorf("failed to create artifact store for UI: %w", err)
+	}
+
+	npmStore, err := npm.NewStore(meta.DB())
+	if err != nil {
+		return nil, fmt.Errorf("failed to create npm store for UI: %w", err)
 	}
 
 	funcMap := template.FuncMap{
@@ -52,6 +59,7 @@ func NewHandler(meta metadata.Store) (*Handler, error) {
 		meta:          meta,
 		ociStore:      ociStore,
 		artifactStore: artifactStore,
+		npmStore:      npmStore,
 		tmpl:          tmpl,
 	}, nil
 }
@@ -62,6 +70,7 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	ui.GET("/", h.handleIndex)
 	ui.GET("/oci/*path", h.dispatchOCI)
 	ui.GET("/artifact/*name", h.handleArtifact)
+	ui.GET("/npm/:org/*name", h.handleNPM)
 }
 
 // dispatchOCI routes /ui/oci/*path to either the image page or the manifest page.
@@ -91,6 +100,15 @@ type imageSummary struct {
 type artifactSummary struct {
 	Name         string
 	VersionCount int
+	Downloads    int64
+	UpdatedAt    time.Time
+}
+
+type npmSummary struct {
+	Org          string
+	Name         string // npm package name without org prefix
+	VersionCount int
+	LatestTag    string
 	Downloads    int64
 	UpdatedAt    time.Time
 }
@@ -134,9 +152,40 @@ func (h *Handler) handleIndex(c *gin.Context) {
 		})
 	}
 
+	var npmPkgs []metadata.Package
+	if err := h.meta.DB().WithContext(ctx).
+		Where("type = ?", "npm").Order("name ASC").Find(&npmPkgs).Error; err != nil {
+		c.String(http.StatusInternalServerError, "database error: %v", err)
+		return
+	}
+
+	npmPackages := make([]npmSummary, 0, len(npmPkgs))
+	for _, pkg := range npmPkgs {
+		// pkg.Name is stored as "{org}/{npmName}", e.g. "acme/@clerk/nextjs"
+		org, npmName := splitNPMCompoundName(pkg.Name)
+		versions, _ := h.npmStore.ListVersions(ctx, pkg.ID)
+		tags, _ := h.npmStore.ListDistTags(ctx, pkg.ID)
+		latest := ""
+		for _, dt := range tags {
+			if dt.Tag == "latest" {
+				latest = dt.Version
+				break
+			}
+		}
+		npmPackages = append(npmPackages, npmSummary{
+			Org:          org,
+			Name:         npmName,
+			VersionCount: len(versions),
+			LatestTag:    latest,
+			Downloads:    pkg.Downloads,
+			UpdatedAt:    pkg.UpdatedAt,
+		})
+	}
+
 	h.render(c, "index.html", gin.H{
-		"Images":    images,
-		"Artifacts": artifacts,
+		"Images":      images,
+		"Artifacts":   artifacts,
+		"NPMPackages": npmPackages,
 	})
 }
 
@@ -208,6 +257,44 @@ func (h *Handler) handleArtifact(c *gin.Context) {
 	})
 }
 
+// ---- NPM ----
+
+func (h *Handler) handleNPM(c *gin.Context) {
+	org := c.Param("org")
+	npmName := strings.TrimPrefix(c.Param("name"), "/")
+	fullPkgName := org + "/" + npmName
+
+	pkg, err := h.meta.GetPackage(c.Request.Context(), "npm", fullPkgName)
+	if err != nil {
+		c.String(http.StatusNotFound, "npm package not found: %s", fullPkgName)
+		return
+	}
+
+	versions, err := h.npmStore.ListVersions(c.Request.Context(), pkg.ID)
+	if err != nil {
+		c.String(http.StatusInternalServerError, "database error: %v", err)
+		return
+	}
+
+	tags, err := h.npmStore.ListDistTags(c.Request.Context(), pkg.ID)
+	if err != nil {
+		c.String(http.StatusInternalServerError, "database error: %v", err)
+		return
+	}
+
+	distTagMap := make(map[string]string, len(tags))
+	for _, dt := range tags {
+		distTagMap[dt.Tag] = dt.Version
+	}
+
+	h.render(c, "npm.html", gin.H{
+		"Org":      org,
+		"Name":     npmName,
+		"Versions": versions,
+		"DistTags": distTagMap,
+	})
+}
+
 // ---- shared ----
 
 func (h *Handler) render(c *gin.Context, name string, data any) {
@@ -215,6 +302,17 @@ func (h *Handler) render(c *gin.Context, name string, data any) {
 	if err := h.tmpl.ExecuteTemplate(c.Writer, name, data); err != nil {
 		c.String(http.StatusInternalServerError, "template error: %v", err)
 	}
+}
+
+// splitNPMCompoundName splits a compound npm package name "{org}/{npmName}"
+// into its org and npm name components.
+// Example: "acme/@clerk/nextjs" → ("acme", "@clerk/nextjs")
+func splitNPMCompoundName(compound string) (org, npmName string) {
+	idx := strings.Index(compound, "/")
+	if idx == -1 {
+		return "", compound
+	}
+	return compound[:idx], compound[idx+1:]
 }
 
 func humanSize(bytes int64) string {
