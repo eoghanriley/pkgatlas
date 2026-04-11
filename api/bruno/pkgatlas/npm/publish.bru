@@ -1,0 +1,37 @@
+meta {
+  name: publish
+  type: http
+  seq: 1
+}
+
+put {
+  url: {{host}}/npm/{{npm_org}}/{{npm_package}}
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "name": "{{npm_package}}",
+    "description": "test package",
+    "dist-tags": { "latest": "{{npm_version}}" },
+    "versions": {
+      "{{npm_version}}": {
+        "name": "{{npm_package}}",
+        "version": "{{npm_version}}",
+        "description": "test package",
+        "main": "index.js",
+        "license": "MIT",
+        "dist": {
+          "tarball": "",
+          "shasum": ""
+        }
+      }
+    },
+    "_attachments": {}
+  }
+}
+
+settings {
+  encodeUrl: false
+}

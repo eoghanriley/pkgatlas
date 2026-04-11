@@ -9,6 +9,7 @@ import (
 
 	"github.com/eoghanriley/pkgatlas/internal/metadata"
 	"github.com/eoghanriley/pkgatlas/internal/protocols/artifact/artifact_handler"
+	"github.com/eoghanriley/pkgatlas/internal/protocols/npm/npm_handler"
 	"github.com/eoghanriley/pkgatlas/internal/protocols/oci/oci_handler"
 	"github.com/eoghanriley/pkgatlas/internal/storage"
 	"github.com/eoghanriley/pkgatlas/internal/ui"
@@ -111,6 +112,12 @@ func (s *Server) setupRoutes() error {
 	}
 	artifactHandler.RegisterRoutes(s.router)
 
+	npmHandler, err := npm_handler.NewHandler(s.storage, s.metadata)
+	if err != nil {
+		return fmt.Errorf("failed to create npm handler: %w", err)
+	}
+	npmHandler.RegisterRoutes(s.router)
+
 	uiHandler, err := ui.NewHandler(s.metadata)
 	if err != nil {
 		return fmt.Errorf("failed to create UI handler: %w", err)
@@ -158,8 +165,8 @@ func (s *Server) handleInfo(c *gin.Context) {
 			"uptime":  "TODO",
 		},
 		"protocols": gin.H{
-			"npm":    "disabled",
-			"docker": "disabled",
+			"npm":    "enabled",
+			"docker": "enabled",
 			"pypi":   "disabled",
 		},
 	})

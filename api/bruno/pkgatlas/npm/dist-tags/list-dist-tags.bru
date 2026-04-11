@@ -1,0 +1,15 @@
+meta {
+  name: list dist-tags
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{host}}/npm/{{npm_org}}/-/package/{{npm_package}}/dist-tags
+  body: none
+  auth: inherit
+}
+
+settings {
+  encodeUrl: false
+}
